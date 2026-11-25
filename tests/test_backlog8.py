@@ -190,8 +190,7 @@ for ext in ("wma", "wv", "mp2"):
     check(t["duration"] > 1.5 and t["kind"].endswith("file"), "C8-41: .%s is read (%s, %.1f s)" % (ext, t["kind"], t["duration"]))
     tags.write(p, ch)
     t = tags.read(p)
-    # WMA keeps only the track number, not the count (Windows Media has no field for it)
-    check(all(t[k] == v for k, v in ch.items() if not (ext == "wma" and k == "track_count")),
+    check(all(t[k] == v for k, v in ch.items()),
           "C8-41: .%s details written and read back" % ext, {k: t[k] for k in ch})
     tags.set_artwork(p, art, "image/png")
     a = tags.artwork(p)

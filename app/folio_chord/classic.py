@@ -1898,7 +1898,8 @@ class Chordamp:
                     lines += ["#EXTINF:%d,%s" % (int(e["duration"] or 0), e["title"]), e["file"] or e["url"]]
                 continue
             r = self.lib.track(k)
-            if r:
+            from .library import m3u_safe
+            if r and m3u_safe(r["path"]):       # a name with a line break can't be one line (C11-14)
                 lines += ["#EXTINF:%d,%s" % (int(r["duration"] or 0), item_name(self, k)), r["path"]]
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")

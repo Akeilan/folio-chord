@@ -16,10 +16,21 @@ from . import tags
 PICTURES = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp")
 
 
+NAME_BYTES = 255        # the longest file or folder name most disks take, in bytes (C11-02)
+
+
+def fit(s, limit=NAME_BYTES):
+    """s cut to fit limit bytes of UTF-8, on a whole character."""
+    b = s.encode("utf-8")
+    if len(b) <= limit:
+        return s
+    return b[:limit].decode("utf-8", "ignore").rstrip(". ")
+
+
 def safe(s):
     s = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", (s or "").strip())
     s = s.strip(". ")
-    return s[:120] or ""
+    return fit(s[:120], 200) or ""
 
 
 def place(root, info, ext):
@@ -29,8 +40,11 @@ def place(root, info, ext):
     title = safe(info.get("title")) or "Untitled"
     n = int(info.get("track_no") or 0)
     disc = int(info.get("disc_no") or 0) if int(info.get("disc_count") or 0) > 1 else 0
-    name = ("%d-" % disc if disc else "") + ("%02d " % n if n else "") + title + ext.lower()
-    return os.path.join(root, artist, album, name)
+    lead = ("%d-" % disc if disc else "") + ("%02d " % n if n else "")
+    ext = ext.lower()
+    # room for " (12)" should two songs end up with the same name
+    title = fit(title, NAME_BYTES - len((lead + ext).encode("utf-8")) - 6) or "Untitled"
+    return os.path.join(root, artist, album, lead + title + ext)
 
 
 def root_of(path, roots):
@@ -74,10 +88,24 @@ def plan(lib, roots):
 
 
 def _move(old, new):
-    os.makedirs(os.path.dirname(new), exist_ok=True)
-    if os.path.exists(new):
-        raise OSError("%s is already there" % new)
-    shutil.move(old, new)
+    made = []
+    d = os.path.dirname(new)
+    while d and not os.path.isdir(d):
+        made.append(d)
+        d = os.path.dirname(d)
+    try:
+        os.makedirs(os.path.dirname(new), exist_ok=True)
+        if os.path.exists(new):
+            raise OSError("%s is already there" % os.path.basename(new))
+        shutil.move(old, new)
+    except OSError:
+        # leave no empty folders behind for a move that didn't happen (C11-02)
+        for x in made:
+            try:
+                os.rmdir(x)
+            except OSError:
+                pass
+        raise
 
 
 def _prune(d, roots):

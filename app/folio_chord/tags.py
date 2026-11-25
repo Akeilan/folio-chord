@@ -112,10 +112,63 @@ def _open(path):
             return AAC(path)
         except Exception:       # noqa: BLE001
             pass
-    f = mutagen.File(path)
+    try:
+        f = mutagen.File(path)
+    except Exception:       # noqa: BLE001
+        f = None
+    if f is None:
+        f = _by_content(path)
     if f is not None and type(f).__name__ == "MP4" and _mp4_has_video(path):
         raise NotASong("%s is a video, not a song" % os.path.basename(path))
     return f
+
+
+def _sniff(head):
+    """The mutagen class a file's first bytes name, whatever its ending says (C11-11)."""
+    if head[:4] == b"fLaC":
+        from mutagen.flac import FLAC as c
+    elif head[:4] == b"OggS":
+        from mutagen.oggvorbis import OggVorbis as c
+        if b"OpusHead" in head[:80]:
+            from mutagen.oggopus import OggOpus as c
+        elif b"\x7fFLAC" in head[:80]:
+            from mutagen.oggflac import OggFLAC as c
+    elif head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        from mutagen.wave import WAVE as c
+    elif head[:4] == b"FORM" and head[8:12] in (b"AIFF", b"AIFC"):
+        from mutagen.aiff import AIFF as c
+    elif head[4:8] == b"ftyp":
+        from mutagen.mp4 import MP4 as c
+    elif head[:16] == b"\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c":
+        from mutagen.asf import ASF as c
+    elif head[:4] == b"wvpk":
+        from mutagen.wavpack import WavPack as c
+    elif head[:3] == b"ID3" or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0):
+        from mutagen.mp3 import MP3 as c
+    else:
+        return None
+    return c
+
+
+def _by_content(path):
+    """Open a file by what it holds when its name says something else (really_flac.mp3)."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(128)
+        c = _sniff(head)
+        if c is None:
+            return None
+        if c.__name__ == "MP3" and head[:3] == b"ID3":
+            # an ID3 tag in front of something else: look past it
+            size = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) | ((head[8] & 0x7F) << 7) | (head[9] & 0x7F)
+            with open(path, "rb") as fh:
+                fh.seek(10 + size)
+                inner = _sniff(fh.read(128))
+            if inner is not None and inner.__name__ != "MP3":
+                c = inner
+        return c(path)
+    except Exception:       # noqa: BLE001
+        return None
 
 
 def _aac_id3(path):
@@ -325,6 +378,8 @@ def read(path):
             if t.get(key):
                 out[k] = a(key)
         out["track_no"], out["track_count"] = _num_pair(a("WM/TrackNumber") or a("WM/Track"))
+        if not out["track_count"] and a("TotalTracks").strip().isdigit():
+            out["track_count"] = int(a("TotalTracks"))      # C11-06
         out["disc_no"], out["disc_count"] = _num_pair(a("WM/PartOfSet"))
         out["compilation"] = a("WM/IsCompilation").lower() in ("1", "true")
         out["rg_track"] = _gain(a("replaygain_track_gain")) if t.get("replaygain_track_gain") else None
@@ -473,6 +528,12 @@ def write(path, changes):
                     t[key] = [ASFUnicodeAttribute(val)]
                 elif key in t:
                     del t[key]
+                if k == "track":
+                    # WM/TrackNumber holds only the number; the count goes beside it (C11-06)
+                    if count:
+                        t["TotalTracks"] = [ASFUnicodeAttribute(str(int(count)))]
+                    elif "TotalTracks" in t:
+                        del t["TotalTracks"]
         if "compilation" in changes:
             t["WM/IsCompilation"] = [ASFBoolAttribute(bool(changes["compilation"]))]
         f.save()
@@ -610,17 +671,27 @@ def _mka_tags(path):
     if root is None:
         return {}
     names = {v: k for k, v in _MKA.items()}
-    names.update({"PART_NUMBER": "track_no", "TOTAL_PARTS": "track_count"})
+    names["COMPILATION"] = "compilation"
+    # the part numbers mean the track at the track level (30) and the disc at the album level (50),
+    # as Matroska and GStreamer read them (C11-05)
+    parts = {"30": {"PART_NUMBER": "track_no", "TOTAL_PARTS": "track_count"},
+             "50": {"PART_NUMBER": "disc_no", "TOTAL_PARTS": "disc_count"}}
     out = {}
     for tag in root.findall("Tag"):
-        tt = tag.findtext("Targets/TargetTypeValue") or "50"
-        if tt not in ("50", ""):
+        tt = (tag.findtext("Targets/TargetTypeValue") or "50").strip() or "50"
+        if tt not in ("30", "50"):
             continue
         for sm in tag.findall("Simple"):
-            k = names.get((sm.findtext("Name") or "").upper())
+            name = (sm.findtext("Name") or "").upper()
             v = sm.findtext("String")
-            if k and v is not None:
-                out[k] = int(v) if k in ("track_no", "track_count") and v.isdigit() else v
+            if v is None:
+                continue
+            k = parts[tt].get(name)
+            if k:
+                out[k] = int(v) if v.strip().isdigit() else 0
+            elif tt == "50" and names.get(name):
+                k = names[name]
+                out[k] = (v.strip() in ("1", "true", "True")) if k == "compilation" else v
     return out
 
 
@@ -636,17 +707,24 @@ def _write_mka(path, changes):
                          "(sudo apt install mkvtoolnix)")
     cur = read(path)
     cur.update({k: v for k, v in changes.items() if k in FIELDS})
-    simple = []
+    album, track = [], []
     for k, name in _MKA.items():
         v = cur.get(k)
         if v not in ("", None, 0, False):
-            simple.append((name, str(v)))
-    for k, name in (("track_no", "PART_NUMBER"), ("track_count", "TOTAL_PARTS")):
+            album.append((name, str(v)))
+    if cur.get("compilation"):
+        album.append(("COMPILATION", "1"))
+    # the disc at the album level, the track at the track level (C11-05)
+    for k, name, where in (("disc_no", "PART_NUMBER", album), ("disc_count", "TOTAL_PARTS", album),
+                           ("track_no", "PART_NUMBER", track), ("track_count", "TOTAL_PARTS", track)):
         if cur.get(k):
-            simple.append((name, str(int(cur[k]))))
-    xml = ['<?xml version="1.0" encoding="UTF-8"?>', "<Tags><Tag><Targets><TargetTypeValue>50</TargetTypeValue></Targets>"]
-    xml += ["<Simple><Name>%s</Name><String>%s</String></Simple>" % (escape(a), escape(b)) for a, b in simple]
-    xml.append("</Tag></Tags>")
+            where.append((name, str(int(cur[k]))))
+
+    def tag(level, simple):
+        return (["<Tag><Targets><TargetTypeValue>%d</TargetTypeValue></Targets>" % level]
+                + ["<Simple><Name>%s</Name><String>%s</String></Simple>" % (escape(a), escape(b)) for a, b in simple]
+                + ["</Tag>"])
+    xml = ['<?xml version="1.0" encoding="UTF-8"?>', "<Tags>"] + tag(50, album) + (tag(30, track) if track else []) + ["</Tags>"]
     with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False, encoding="utf-8") as fh:
         fh.write("\n".join(xml))
         tmp = fh.name

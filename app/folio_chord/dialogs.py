@@ -116,12 +116,25 @@ def sharing(win, on, name, code):
     e_code.set_placeholder_text("none")
     g.attach(e_code, 1, 1, 1, 1)
     d.body.pack_start(g, False, False, 0)
+    warn = Gtk.Label(xalign=0)
+    warn.set_line_wrap(True)
+    d.body.pack_start(warn, False, False, 0)
+
+    def check_code(*_a):
+        c = e_code.get_text()
+        short = 0 < len(c) < sh.MIN_PASSCODE
+        warn.set_markup("<small>A passcode needs at least %d characters.</small>" % sh.MIN_PASSCODE if short else "")
+        ok = d.get_widget_for_response(Gtk.ResponseType.OK)
+        if ok is not None:
+            ok.set_sensitive(not short)
+    e_code.connect("changed", check_code)
     note = Gtk.Label(xalign=0)
     note.set_markup("<small>Nothing leaves this network and no account is needed. The songs are "
                     "streamed as they are; the other computer cannot change your library.</small>")
     note.set_line_wrap(True)
     d.body.pack_start(note, False, False, 0)
     d.show_all()
+    check_code()
     r = d.ask()
     out = (chk.get_active(), e_name.get_text().strip(), e_code.get_text())
     d.destroy()
@@ -427,7 +440,26 @@ class InfoDialog(Dialog):
         self.art_img.set_from_pixbuf(pb or art.placeholder(256, self.win.dark))
         self._loading = False
 
+    NUMBER_NAMES = {"year": "a year", "bpm": "a BPM", "track_no": "a track number", "track_count": "a number of tracks",
+                    "disc_no": "a disc number", "disc_count": "a number of discs"}
+
+    def number_problem(self):
+        """What is wrong with a number typed in, or None (C11-09): nothing is dropped silently."""
+        for key in ("year", "bpm", "track_no", "track_count", "disc_no", "disc_count"):
+            if key not in self.touched:
+                continue
+            t = self.entries[key].get_text().strip()
+            top = 9999 if key == "year" else 65535
+            if t and not (t.isascii() and t.isdigit() and int(t) <= top):
+                return ("“%s” isn't %s. Type a whole number from 0 to %d, or leave it empty."
+                        % (t, self.NUMBER_NAMES[key], top))
+        return None
+
     def step(self, d):
+        bad = self.number_problem()
+        if bad:
+            message(self, bad)
+            return
         self.save()
         self.pos = max(0, min(len(self.ids) - 1, self.pos + d))
         self.load()
@@ -458,7 +490,7 @@ class InfoDialog(Dialog):
         for key in ("year", "bpm", "track_no", "track_count", "disc_no", "disc_count"):
             if key in self.touched:
                 t = self.entries[key].get_text().strip()
-                ch[key] = int(t) if t.isdigit() else 0
+                ch[key] = int(t) if t.isascii() and t.isdigit() else 0
         if "compilation" in self.touched:
             ch["compilation"] = self.comp.get_active()
         return ch
@@ -524,6 +556,15 @@ def get_info(win, ids):
     d = InfoDialog(win, ids)
     win.info_dialog = d
     r = d.ask()
+    while r == Gtk.ResponseType.OK:
+        bad = d.number_problem()
+        if not bad:
+            break
+        message(d, bad)             # the window stays open to put it right (C11-09)
+        if RESPONSE.get(d.get_title()) is not None:
+            r = Gtk.ResponseType.CANCEL
+            break
+        r = d.ask()
     errors = d.save() if r == Gtk.ResponseType.OK else []
     d.destroy()
     if errors:

@@ -47,6 +47,11 @@ def seg_button(name, tip, cb, toggle=False, label=None):
     return b
 
 
+def sharing_min():
+    from . import sharing
+    return sharing.MIN_PASSCODE
+
+
 class Lcd(Gtk.Box):
     """The status display: what's playing, where, how long; or what Folio Chord is busy with."""
 
@@ -271,6 +276,9 @@ class Window(Gtk.ApplicationWindow):
 
     def after_show(self):
         self.select_source("music")
+        # Music is chosen already when the window opens, so choosing it again fires nothing:
+        # fill the list now rather than when the first folder check ends (C11-04)
+        self.show_source()
         self._sync_modes()
         self.set_view(self.settings["view"])
         self.browser_box.set_visible(self.settings["browser"])
@@ -706,6 +714,13 @@ class Window(Gtk.ApplicationWindow):
             self.share_server = None
             self.info("Your library couldn't be shared: %s" % e, "Home Sharing")
             return None
+        code = self.settings.get("share_pass") or ""
+        if 0 < len(code) < sharing.MIN_PASSCODE and not getattr(self, "_short_pass_told", False):
+            # set before passcodes had to be longer (C11-01): say so once, keep sharing
+            self._short_pass_told = True
+            GLib.timeout_add(800, lambda: (self.info(
+                "Your Home Sharing passcode is shorter than %d characters, which is easy to guess. "
+                "Choose a longer one in File > Library > Share My Library." % sharing.MIN_PASSCODE, "Home Sharing"), False)[1])
         return self.share_server.port
 
     def stop_sharing(self):
@@ -760,6 +775,10 @@ class Window(Gtk.ApplicationWindow):
                 known.pop(key, None)
                 self.settings.set("share_known", known)
                 self.info("That passcode wasn't right for “%s”." % r.name, "Home Sharing")
+            elif isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                wait = e.headers.get("Retry-After", "") if e.headers else ""
+                self.info("Too many wrong passcodes for “%s”. Try again in %s." % (
+                    r.name, ("%s seconds" % wait) if wait.isdigit() else "a few minutes"), "Home Sharing")
             else:
                 self.info("“%s” couldn't be opened: %s" % (r.name, e), "Home Sharing")
             return None
@@ -800,13 +819,16 @@ class Window(Gtk.ApplicationWindow):
                       "running with “Share My Library” turned on.", "Home Sharing")
         return len(found)
 
-    def act_share_settings(self, *_a):
+    def act_share_settings(self, *_a):  # noqa: C901
         """File > Library > Share My Library…"""
         from . import dialogs
         on, name, code = dialogs.sharing(self, bool(self.settings.get("share")),
                                          self.settings.get("share_name") or "",
                                          self.settings.get("share_pass") or "")
         if on is None:
+            return None
+        if code and len(code) < sharing_min():
+            self.info("A passcode needs at least %d characters, so this one wasn't kept." % sharing_min(), "Home Sharing")
             return None
         self.settings.set("share_name", name)
         self.settings.set("share_pass", code)
@@ -991,7 +1013,7 @@ class Window(Gtk.ApplicationWindow):
         self.banner.pack_start(self.banner_label, True, True, 0)
         self.banner_btn = Gtk.Button(label="Add Folder…")
         self.banner_btn.get_style_context().add_class("chord-button")
-        self.banner_btn.connect("clicked", lambda b: self.run("duplicates:off" if b.get_label() == "Show All Items" else "add-folder"))
+        self.banner_btn.connect("clicked", lambda b: self.run({"Show All Items": "duplicates:off", "Check Again": "rescan"}.get(b.get_label(), "add-folder")))
         self.banner.pack_end(self.banner_btn, False, False, 0)
         self.banner.set_no_show_all(True)
         box.pack_start(self.banner, False, False, 0)
@@ -1057,13 +1079,37 @@ class Window(Gtk.ApplicationWindow):
         self.browser.set_rows(self.all_rows)
         self.apply_search()
         n = len(self.lib.q("select id from tracks where not missing limit 1"))
-        if kind == "music" and not n:
+        gone = self.missing_folders() if kind == "music" else []
+        if gone:
+            # a folder that isn't there (an unplugged drive) isn't an empty library (C11-03)
+            folder, count = gone[0]
+            more = " (and %d more folders)" % (len(gone) - 1) if len(gone) > 1 else ""
+            self.banner_label.set_text("The music folder “%s”%s isn't there, so %d song%s in it %s hidden. If it's on a "
+                                       "drive, plug the drive in: the songs come back with their ratings and plays."
+                                       % (folder, more, count, "" if count == 1 else "s", "is" if count == 1 else "are"))
+            self.banner_btn.set_label("Check Again")
+            self.banner.set_no_show_all(False)
+            self.banner.show_all()
+        elif kind == "music" and not n:
+            self.banner_btn.set_label("Add Folder…")
             self.banner_label.set_text("Your library is empty. Add the folder your music is in, or check it again." if not self.scanning
                                        else "Looking through your music folders…")
             self.banner.set_no_show_all(False)
             self.banner.show_all()
         else:
             self.banner.hide()
+
+    def missing_folders(self):
+        """[(folder, songs hidden)] for the library's folders that aren't there right now."""
+        out = []
+        for f in self.lib.folders():
+            if os.path.isdir(f):
+                continue
+            pre = f.rstrip("/") + "/"
+            c = self.lib.q("select count(*) from tracks where missing and substr(path, 1, ?) = ?", (len(pre), pre))[0][0]
+            if c:
+                out.append((f, c))
+        return out
 
     def apply_search(self):
         kind = self.source[0]
@@ -1076,12 +1122,20 @@ class Window(Gtk.ApplicationWindow):
             return
         if kind == "cd":
             return
-        rows = self.browser.filter(self.all_rows) if self.browser_box.get_visible() else self.all_rows
-        rows = self.duplicate_filter(rows)
+        from .library import fold
+        found = self.all_rows
         if q:
-            words = q.split()
-            rows = [r for r in rows if all(any(w in (r[c] or "").lower() for c in ("title", "artist", "album", "album_artist",
-                                                                                    "genre", "composer")) for w in words)]
+            # accents and capitals in any language don't matter: "test" finds "Tëst" (C11-08)
+            words = fold(q).split()
+            found = [r for r in found if all(any(w in fold(r[c] or "") for c in ("title", "artist", "album", "album_artist",
+                                                                                 "genre", "composer")) for w in words)]
+        if self.browser_box.get_visible():
+            # the Genres, Artists and Albums columns show only what the search found (C11-15)
+            if getattr(self, "_browser_for", None) != (id(self.all_rows), q):
+                self._browser_for = (id(self.all_rows), q)
+                self.browser.set_rows(found)
+            found = self.browser.filter(found)
+        rows = self.duplicate_filter(found)
         self.rows = rows
         p = self.current_playlist()
         self.songs.set_rows(rows, p["id"] if p and p["kind"] == "playlist" and not q else None)
@@ -1489,6 +1543,7 @@ class Window(Gtk.ApplicationWindow):
         net.in_thread(work, done, fail)
 
     def report_bad_names(self):
+        self.report_unreadable()
         bad = list(self.lib.bad_names)
         if not bad:
             return None
@@ -1500,6 +1555,23 @@ class Window(Gtk.ApplicationWindow):
                   % (len(bad), "" if len(bad) == 1 else "s", "its" if len(bad) == 1 else "their",
                      " has" if len(bad) == 1 else "s have", "it" if len(bad) == 1 else "them",
                      "it" if len(bad) == 1 else "them", shown, "\n…" if len(bad) > 12 else ""))
+        return bad
+
+    def report_unreadable(self):
+        """Song files a scan couldn't read are named, not left out silently (C11-11)."""
+        told = self.__dict__.setdefault("_told_unreadable", set())
+        bad = [b for b in (getattr(self.lib, "unreadable", []) or []) if b not in told]
+        self.lib.unreadable = []
+        if not bad:
+            return None
+        told.update(bad)        # each file is named once a session, not at every check
+        one = len(bad) == 1
+        self.info("%d file%s couldn't be read as %s and %s left out. %s damaged, or not the "
+                  "kind of file %s name says:\n\n%s%s"
+                  % (len(bad), "" if one else "s", "a song" if one else "songs", "was" if one else "were",
+                     "It may be" if one else "They may be", "its" if one else "their",
+                     "\n".join(os.fsencode(b).decode("utf-8", "replace") for b in bad[:12]),
+                     "\n…" if len(bad) > 12 else ""))
         return bad
 
     def add_paths(self, paths, play=False, background=False):
@@ -1722,7 +1794,14 @@ class Window(Gtk.ApplicationWindow):
         name = (p["name"] if p else "Library") + ".m3u"
         f = dialogs.save_file(self, "Export Playlist", name)
         if f:
-            self.lib.export_m3u(rows, f)
+            left = self.lib.export_m3u(rows, f)
+            if left:
+                one = len(left) == 1
+                self.info("%d song%s left out of the playlist: %s name%s a line break, which a "
+                          "playlist file can't hold. Renaming %s in Files lets %s in.\n\n%s"
+                          % (len(left), " was" if one else "s were", "its" if one else "their",
+                             " has" if one else "s have", "it" if one else "them", "it" if one else "them",
+                             "\n".join(" ".join(x.split()) for x in left[:12])))
             return f
 
     def act_subscribe(self):

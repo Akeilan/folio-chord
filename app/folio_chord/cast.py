@@ -206,6 +206,8 @@ class Server:
         self.httpd = None
         self.path = None
         self.token = "song"
+        # who may fetch the song (C11-12): the speaker's own address; None lets anyone (tests)
+        self.allowed = None
 
     def url(self):
         if not self.httpd:
@@ -214,8 +216,10 @@ class Server:
 
     def serve(self, path):
         """Offer this file; the address stays the same, the file behind it changes."""
+        import secrets
         self.path = path if path and os.path.isfile(path) else None
-        self.token = "song%d" % (abs(hash(path or "")) % 100000)
+        # a new address that can't be guessed for every song: only the speaker is told it
+        self.token = "song-" + secrets.token_hex(12) + os.path.splitext(path or "")[1].lower()
         return self.url()
 
     def start(self):
@@ -233,47 +237,13 @@ class Server:
 
             def do_GET(self):                     # noqa: N802
                 p = owner.path
-                if not p or not os.path.isfile(p):
+                wanted = urllib.parse.urlparse(self.path).path.lstrip("/")
+                if owner.allowed and self.client_address[0] not in owner.allowed:
+                    return self.send_error(403)
+                if wanted != owner.token or not p or not os.path.isfile(p):
                     return self.send_error(404)
-                size = os.path.getsize(p)
-                start, end = 0, size - 1
-                rng = self.headers.get("Range", "")
-                partial = rng.startswith("bytes=")
-                if partial:
-                    a, _, b = rng[6:].partition("-")
-                    try:
-                        start = int(a or 0)
-                        end = int(b) if b else size - 1
-                    except ValueError:
-                        start, end = 0, size - 1
-                    end = min(end, size - 1)
-                    if start > end:
-                        self.send_response(416)
-                        self.send_header("Content-Range", "bytes */%d" % size)
-                        self.end_headers()
-                        return None
-                self.send_response(206 if partial else 200)
-                self.send_header("Content-Type", mime_of(p))
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Content-Length", str(end - start + 1))
-                self.send_header("transferMode.dlna.org", "Streaming")
-                if partial:
-                    self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
-                self.end_headers()
-                if self.command == "HEAD":
-                    return None
-                left = end - start + 1
-                with open(p, "rb") as f:
-                    f.seek(start)
-                    while left > 0:
-                        chunk = f.read(min(65536, left))
-                        if not chunk:
-                            break
-                        try:
-                            self.wfile.write(chunk)
-                        except (BrokenPipeError, ConnectionResetError):
-                            break
-                        left -= len(chunk)
+                from .sharing import send_file
+                send_file(self, p, mime_of(p), {"transferMode.dlna.org": "Streaming"})
                 return None
 
             def do_HEAD(self):                    # noqa: N802
@@ -299,6 +269,19 @@ class Server:
             self.httpd = None
 
 
+def speaker_addresses(location):
+    """The addresses a speaker fetches from: those of the host in its description address, and
+    this computer itself. None when they can't be found (then anyone may fetch)."""
+    host = urllib.parse.urlparse(location or "").hostname
+    if not host:
+        return None
+    try:
+        addrs = {a[4][0] for a in socket.getaddrinfo(host, None)}
+    except OSError:
+        return None
+    return addrs | {"127.0.0.1", "::1"}
+
+
 class Speaker:
     """One renderer, being played to."""
 
@@ -306,6 +289,7 @@ class Speaker:
         self.info = dict(info)
         self.server = server or Server()
         self.playing = None
+        self.server.allowed = speaker_addresses(self.info.get("location", ""))
 
     @property
     def name(self):

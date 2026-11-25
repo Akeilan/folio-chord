@@ -29,6 +29,21 @@ internet radio and podcasts. Part of Folio Studio.
 The Store, sign-in, Match and device sync aren't part of it; their menu items say so. Nothing is
 sent anywhere except the requests to the directories above when you use them.
 
+## What's new in 0.4
+
+- A shared library makes a computer wait after five wrong passcodes; new passcodes need six characters.
+- Speakers are sent the song at an address only they can use.
+- Long titles in Japanese, Chinese or Korean no longer stop Organize or CD import.
+- An unplugged music folder is named, with Check Again, instead of "Your library is empty".
+- The song list is filled as soon as the window opens.
+- Searches and Smart Playlists ignore accents: "test" finds "Tëst". The column browser follows the search.
+- Matroska (.mka) keeps track, disc and compilation; WMA keeps the number of tracks.
+- Get Info points out a year or number that isn't one instead of dropping it.
+- A song linked into two folders is listed once. Files named for the wrong kind still come in; files
+  that can't be read are named.
+- Shift+Ctrl+M leaves the Mini Player; Escape closes the Equalizer.
+- Playlist export says which songs it left out (a line break in the name).
+
 ## What's new in 0.3.1
 
 - Folio Chord is now under the MIT License, like the rest of Folio Studio.

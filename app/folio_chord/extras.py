@@ -15,6 +15,9 @@ class Equalizer(Gtk.Window):
         self.get_style_context().add_class("chord-dialog")
         self.set_resizable(False)
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+        # Escape and the close button put it away; it opens again as it was (C11-13)
+        self.connect("delete-event", lambda *a: (self.hide(), True)[1])
+        self.connect("key-press-event", lambda w, ev: (self.hide(), True)[1] if ev.keyval == Gdk.KEY_Escape else False)
         s = win.settings
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.set_border_width(12)
@@ -214,6 +217,22 @@ class Equalizer(Gtk.Window):
         self.win.app.playback.engine.set_eq(s["eq_on"], s["eq_preamp"], bands)
 
 
+def _mini_key(mini, ev):
+    """The Mini Player's own keys: the shortcut that made it goes back (C11-13), Space plays."""
+    mods = ev.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.MOD1_MASK)
+    k = Gdk.keyval_to_lower(ev.keyval)
+    if k == Gdk.KEY_m and mods == Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK:
+        mini.win.run("front")
+        return True
+    if k == Gdk.KEY_space and not mods:
+        mini.win.run("play-pause")
+        return True
+    if k in (Gdk.KEY_Left, Gdk.KEY_Right) and mods == Gdk.ModifierType.CONTROL_MASK:
+        mini.win.run("previous" if k == Gdk.KEY_Left else "next")
+        return True
+    return False
+
+
 class MiniPlayer(Gtk.Window):
     def __init__(self, win):
         super().__init__(title="Folio Chord")
@@ -255,8 +274,12 @@ class MiniPlayer(Gtk.Window):
         mid.pack_start(row, False, False, 0)
         box.pack_start(mid, True, True, 0)
         self.connect("delete-event", lambda *a: (win.run("front"), True)[1])
+        self.connect("key-press-event", self._key)
         win.app.playback.listen(lambda ev, v: self.update() if ev in ("state", "track", "tags") else None)
         self.update()
+
+    def _key(self, w, ev):
+        return _mini_key(self, ev)
 
     def update(self):
         pb = self.win.app.playback

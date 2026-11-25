@@ -162,16 +162,20 @@ def find_artwork(album, artist):
 
 
 def safe(s):
-    return re.sub(r'[\\/:*?"<>|]+', "_", (s or "").strip()).strip(". ") or "Unknown"
+    from .organize import fit
+    return fit(re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", (s or "").strip()).strip(". "), 200) or "Unknown"
 
 
 def dest_path(folder, info, n, fmt):
     """iTunes' layout: <music folder>/<Album Artist>/<Album>/<NN Title>.<ext>"""
     ext = FORMATS[fmt][0]
     t = info["tracks"][n - 1] if info.get("tracks") and n <= len(info["tracks"]) else {}
+    from .organize import fit, NAME_BYTES
     d = os.path.join(folder, safe(info.get("artist") or "Unknown Artist"), safe(info.get("album") or "Unknown Album"))
-    return os.path.join(d, "%s%02d %s%s" % ("%d-" % info["disc_no"] if info.get("disc_count", 1) > 1 else "", n,
-                                            safe(t.get("title") or "Track %d" % n), ext))
+    lead = "%s%02d " % ("%d-" % info["disc_no"] if info.get("disc_count", 1) > 1 else "", n)
+    # long titles in scripts of several bytes a letter still fit the disk (C11-02)
+    title = fit(safe(t.get("title") or "Track %d" % n), NAME_BYTES - len((lead + ext + ".part").encode("utf-8")))
+    return os.path.join(d, lead + title + ext)
 
 
 def rip(device, track, dest, fmt="AAC", kbps=256, progress=None, stop=None):

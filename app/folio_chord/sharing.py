@@ -2,10 +2,13 @@
 play from theirs. Plain HTTP over the local network, with no account and nothing sent off it: a
 shared library answers a question asked on the local network, serves the song details it holds and
 streams the songs themselves. Sharing is off until it is turned on, and can ask for a passcode."""
+import hmac
 import json
 import os
+import re
 import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,6 +19,94 @@ PORT = 3691                  # HTTP, and the same number for the question asked 
 PROBE = b"FOLIO-SHARE?1"
 PASS_HEADER = "X-Folio-Pass"
 AGENT = "FolioChord/%s" % VERSION
+MIN_PASSCODE = 6             # characters a new passcode needs (C11-01)
+FREE_TRIES = 5               # wrong passcodes from one computer before each try has to wait
+MAX_WAIT = 300.0             # the longest wait between tries, in seconds
+
+
+def parse_range(header, size):
+    """(start, end) for an HTTP Range header against a file of size bytes: None when there is no
+    usable range (the whole file is sent), "bad" when it asks for nothing inside the file (C11-07).
+    Handles "a-b", "a-" and the suffix form "-n" (the last n bytes); only the first of several."""
+    m = re.match(r"\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*(?:,|$)", header or "")
+    if not m or (not m.group(1) and not m.group(2)) or size <= 0:
+        return None
+    a, b = m.group(1), m.group(2)
+    if not a:                                   # the last n bytes
+        n = int(b)
+        if n == 0:
+            return "bad"
+        return max(0, size - n), size - 1
+    start = int(a)
+    end = min(int(b), size - 1) if b else size - 1
+    if start >= size or start > end:
+        return "bad"
+    return start, end
+
+
+def send_file(handler, p, mime, extra=None):
+    """Answer a GET or HEAD for the file at p, honouring Range, on a BaseHTTPRequestHandler."""
+    size = os.path.getsize(p)
+    rng = parse_range(handler.headers.get("Range", ""), size)
+    if rng == "bad":
+        handler.send_response(416)
+        handler.send_header("Content-Range", "bytes */%d" % size)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return
+    start, end = rng or (0, size - 1)
+    handler.send_response(206 if rng else 200)
+    handler.send_header("Content-Type", mime)
+    handler.send_header("Accept-Ranges", "bytes")
+    handler.send_header("Content-Length", str(end - start + 1))
+    for k, v in (extra or {}).items():
+        handler.send_header(k, v)
+    if rng:
+        handler.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+    handler.end_headers()
+    if handler.command == "HEAD":
+        return
+    left = end - start + 1
+    with open(p, "rb") as f:
+        f.seek(start)
+        while left > 0:
+            chunk = f.read(min(65536, left))
+            if not chunk:
+                break
+            try:
+                handler.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                return                          # the other end stopped listening
+            left -= len(chunk)
+
+
+class Doorman:
+    """Counts wrong passcodes by computer (C11-01): after FREE_TRIES, each try must wait twice as
+    long as the last, up to MAX_WAIT; a right passcode clears the count."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.bad = {}                           # address -> (wrong tries, time of the last)
+
+    def wait_left(self, who):
+        with self.lock:
+            n, last = self.bad.get(who, (0, 0.0))
+        if n < FREE_TRIES:
+            return 0.0
+        wait = min(MAX_WAIT, 2.0 ** (n - FREE_TRIES))
+        return max(0.0, last + wait - self.clock())
+
+    def wrong(self, who):
+        with self.lock:
+            n, _ = self.bad.get(who, (0, 0.0))
+            self.bad[who] = (n + 1, self.clock())
+
+    def right(self, who):
+        with self.lock:
+            self.bad.pop(who, None)
+
+
 TRACK_COLS = ("id", "title", "artist", "album_artist", "album", "genre", "composer", "year",
               "track_no", "track_count", "disc_no", "disc_count", "duration", "bitrate",
               "sample_rate", "kind", "size", "rating", "play_count", "has_art", "compilation")
@@ -45,6 +136,7 @@ class Share:
         self.httpd = None
         self.udp = None
         self._threads = []
+        self.doorman = Doorman()
 
     # ---- the song details and the files
     def info(self):
@@ -67,6 +159,8 @@ class Share:
         return [r["id"] for r in self.lib.playlist_tracks(pid)]
 
     def path_of(self, tid):
+        if not 0 < tid < 2 ** 62:               # a number SQLite can't hold is no song (C11-07)
+            return None
         r = self.lib.track(tid)
         if r is None or r["missing"]:
             return None
@@ -86,23 +180,39 @@ class Share:
                 pass                              # the terminal is not a log
 
             def _deny(self):
-                if share.passcode and self.headers.get(PASS_HEADER, "") != share.passcode:
+                if not share.passcode:
+                    return False
+                who = self.client_address[0]
+                wait = share.doorman.wait_left(who)
+                if wait > 0:
+                    # too many wrong passcodes from here: no answer until the wait is over (C11-01)
+                    self.send_response(429)
+                    self.send_header("Retry-After", str(int(wait) + 1))
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return True
+                given = self.headers.get(PASS_HEADER, "")
+                if not hmac.compare_digest(given.encode("utf-8", "replace"), share.passcode.encode("utf-8")):
+                    share.doorman.wrong(who)
                     self.send_error(403, "This shared library needs its passcode.")
                     return True
+                share.doorman.right(who)
                 return False
 
-            def _json(self, obj):
+            def _json(self, obj, head=False):
                 b = json.dumps(obj).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(b)))
                 self.end_headers()
-                self.wfile.write(b)
+                if not head and self.command != "HEAD":
+                    self.wfile.write(b)
 
             def do_GET(self):                     # noqa: N802
+                head = self.command == "HEAD"
                 path = urllib.parse.urlparse(self.path).path.rstrip("/")
                 if path in ("/folio", "/folio/info"):
-                    return self._json(share.info())     # the greeting needs no passcode
+                    return self._json(share.info(), head)     # the greeting needs no passcode
                 if self._deny():
                     return None
                 if path == "/folio/tracks":
@@ -112,7 +222,7 @@ class Share:
                 if path.startswith("/folio/playlist/"):
                     try:
                         return self._json(share.playlist(int(path.rsplit("/", 1)[1])))
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError, OverflowError):
                         return self.send_error(404)
                 if path.startswith("/folio/art/"):
                     return self._art(path.rsplit("/", 1)[1])
@@ -127,7 +237,7 @@ class Share:
                 from . import tags
                 data, mime = None, "image/jpeg"
                 try:
-                    a = tags.artwork(share.path_of(int(tid)) or "")
+                    a = tags.artwork(share.path_of(int(tid)) or "") if share.path_of(int(tid)) else None
                     data, mime = (a[0], a[1] or mime) if a else (None, mime)
                 except Exception:                 # noqa: BLE001
                     data = None
@@ -143,45 +253,11 @@ class Share:
             def _stream(self, tid):
                 try:
                     p = share.path_of(int(tid))
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, OverflowError):
                     p = None
                 if not p:
                     return self.send_error(404)
-                size = os.path.getsize(p)
-                start, end = 0, size - 1
-                rng = self.headers.get("Range", "")
-                partial = rng.startswith("bytes=")
-                if partial:
-                    a, _, b = rng[6:].partition("-")
-                    start = int(a or 0)
-                    end = int(b) if b else size - 1
-                    end = min(end, size - 1)
-                    if start > end:
-                        self.send_response(416)
-                        self.send_header("Content-Range", "bytes */%d" % size)
-                        self.end_headers()
-                        return None
-                self.send_response(206 if partial else 200)
-                self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Content-Length", str(end - start + 1))
-                if partial:
-                    self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
-                self.end_headers()
-                if self.command == "HEAD":
-                    return None
-                left = end - start + 1
-                with open(p, "rb") as f:
-                    f.seek(start)
-                    while left > 0:
-                        chunk = f.read(min(65536, left))
-                        if not chunk:
-                            break
-                        try:
-                            self.wfile.write(chunk)
-                        except (BrokenPipeError, ConnectionResetError):
-                            return None           # the other end stopped listening
-                        left -= len(chunk)
+                send_file(self, p, "application/octet-stream")
                 return None
 
         self.httpd = ThreadingHTTPServer((self.host, self.port), Handler)

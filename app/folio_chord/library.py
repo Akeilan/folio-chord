@@ -73,6 +73,13 @@ DEFAULT_SMART = [
 ]
 
 
+def fold(s):
+    """Text for matching: accents taken off and capitals folded, in every language (C11-08)."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s or "")
+    return "".join(c for c in s if not unicodedata.combining(c)).casefold()
+
+
 def _num(v):
     """A rule's number; anything that isn't one counts as 0 (the Smart Playlist window checks
     what is typed before it gets here)."""
@@ -106,17 +113,18 @@ def _clause(spec, now, members, depth=0):
         kind = FIELD[col][1]
         v = r[2] if len(r) > 2 else None
         v2 = r[3] if len(r) > 3 else None
-        c = col if kind != "text" else "coalesce(%s,'')" % col
+        c = col if kind != "text" else "fold(coalesce(%s,''))" % col
         if kind == "text":
-            v = str(v or "")
+            # compared without accents or capitals, in any language (C11-08)
+            v = fold(str(v or ""))
             if op == "contains":
                 parts.append("%s like ? escape '\\'" % c); params.append("%" + _esc(v) + "%")
             elif op == "does not contain":
                 parts.append("%s not like ? escape '\\'" % c); params.append("%" + _esc(v) + "%")
             elif op == "is":
-                parts.append("%s = ? collate nocase" % c); params.append(v)
+                parts.append("%s = ?" % c); params.append(v)
             elif op == "is not":
-                parts.append("%s <> ? collate nocase" % c); params.append(v)
+                parts.append("%s <> ?" % c); params.append(v)
             elif op == "begins with":
                 parts.append("%s like ? escape '\\'" % c); params.append(_esc(v) + "%")
             elif op == "ends with":
@@ -222,6 +230,7 @@ class Library:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        self.db.create_function("fold", 1, fold, deterministic=True)
         self.lock = threading.RLock()
         with self.lock:
             self.db.executescript(SCHEMA)
@@ -240,6 +249,7 @@ class Library:
         self.version = 0
         self.new_ids = set()        # songs added (not refreshed) since this was last emptied
         self.bad_names = []         # files whose names aren't valid text (C8-02)
+        self.unreadable = []        # song files that couldn't be read (C11-11)
 
     def backup(self):
         """A copy of the library beside it (library.db.bak), taken while it is known to be good."""
@@ -327,9 +337,17 @@ class Library:
             with self.lock:
                 self.db.execute("update tracks set missing=0 where id=?", (r["id"],))
             return r["id"]
+        if not r:
+            same = self.same_file(path, st)
+            if same is not None:
+                return same
         try:
             t = tags.read(path)
-        except Exception:
+        except tags.NotASong:
+            return None
+        except Exception:       # noqa: BLE001
+            if path not in self.unreadable:
+                self.unreadable.append(path)
             return None
         cols = ["title", "artist", "album_artist", "album", "genre", "composer", "year", "track_no", "track_count",
                 "disc_no", "disc_count", "comments", "compilation", "bpm", "grouping", "rg_track", "rg_album",
@@ -351,12 +369,32 @@ class Library:
                 self.db.commit()
         return tid
 
+    def same_file(self, path, st):
+        """The id of a song already in the library that is this very file under another name
+        (a link to it, C11-10). The real name is kept: a link found first is renamed to it."""
+        with self.lock:
+            rows = self.db.execute("select id, path from tracks where size=? and mtime=?",
+                                   (st.st_size, st.st_mtime)).fetchall()
+        for row in rows:
+            other = row["path"]
+            try:
+                if other == path or not os.path.samefile(other, path):
+                    continue
+            except OSError:
+                continue
+            if os.path.realpath(path) == path and os.path.realpath(other) != other:
+                with self.lock:
+                    self.db.execute("update tracks set path=?, missing=0 where id=?", (path, row["id"]))
+            return row["id"]
+        return None
+
     def scan(self, progress=None, stop=None):
         """Look through every music folder: new and changed songs come in, deleted ones are marked
         missing. Returns (added or refreshed, missing)."""
         seen = set()
         n = 0
         self.bad_names = []
+        self.unreadable = []
         self.new_ids = set()
         for top in self.folders():
             for p in walk_audio(top):
@@ -647,11 +685,18 @@ class Library:
 
     # ---------------------------------------------------------------- import/export
     def export_m3u(self, rows, path):
+        """Write rows as an .m3u playlist; returns the paths left out because a playlist line
+        can't hold them (a line break in the name, C11-14)."""
+        left = []
         with open(path, "w", encoding="utf-8") as f:
             f.write("#EXTM3U\n")
             for r in rows:
+                if not m3u_safe(r["path"]):
+                    left.append(r["path"])
+                    continue
                 clean = lambda x: " ".join((x or "").split())  # noqa: E731 — a line break would end the entry
                 f.write("#EXTINF:%d,%s - %s\n%s\n" % (int(r["duration"] or 0), clean(r["artist"]), clean(r["title"]), r["path"]))
+        return left
 
     def import_m3u(self, path, name=None):
         """A playlist from an .m3u, .m3u8 or .pls file (C8-17). Entries are found by their path, a
@@ -699,6 +744,11 @@ class Library:
         return self.new_playlist(name or os.path.splitext(os.path.basename(path))[0], tracks=tids)
 
 
+def m3u_safe(path):
+    """Whether a file name fits on one playlist line (no line break in it, C11-14)."""
+    return not any(c in (path or "") for c in "\r\n\x85\u2028\u2029")
+
+
 def walk_audio(top):
     """The song files under top, following linked folders (C8-24) but never into a loop, and
     leaving out hidden folders."""
@@ -709,7 +759,8 @@ def walk_audio(top):
             dirs[:] = []
             continue
         seen.add(real)
-        dirs[:] = sorted(x for x in dirs if not x.startswith("."))
+        # real folders before linked ones, so a song is found under its real name first (C11-10)
+        dirs[:] = sorted((x for x in dirs if not x.startswith(".")), key=lambda x: (os.path.islink(os.path.join(d, x)), x))
         for fn in sorted(files):
             if tags.is_audio(fn):
                 yield os.path.join(d, fn)
