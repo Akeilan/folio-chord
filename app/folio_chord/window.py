@@ -1543,18 +1543,39 @@ class Window(Gtk.ApplicationWindow):
         net.in_thread(work, done, fail)
 
     def report_bad_names(self):
+        """Files whose names aren't valid text (an old Windows or Mac drive) are offered a fix: the
+        names read the way that computer wrote them, renamed on disk, and the songs come in (C8-02)."""
         self.report_unreadable()
         bad = list(self.lib.bad_names)
         if not bad:
             return None
         self.lib.bad_names = []
-        shown = "\n".join(os.fsencode(b).decode("utf-8", "replace") for b in bad[:12])
-        self.info("%d file%s couldn't be added because %s name%s characters that aren't valid text "
-                  "(a drive from an older computer, perhaps). Renaming %s in Files and checking again "
-                  "brings %s in:\n\n%s%s"
-                  % (len(bad), "" if len(bad) == 1 else "s", "its" if len(bad) == 1 else "their",
-                     " has" if len(bad) == 1 else "s have", "it" if len(bad) == 1 else "them",
-                     "it" if len(bad) == 1 else "them", shown, "\n…" if len(bad) > 12 else ""))
+        from . import dialogs, library
+        one = len(bad) == 1
+        shown = "\n".join("%s  →  %s" % (os.fsencode(b).decode("utf-8", "replace"), library.readable_name(b))
+                          for b in bad[:12]) + ("\n…" if len(bad) > 12 else "")
+        fix = dialogs.choose(
+            self, "%d file%s couldn't be added: %s name%s characters that aren't valid text."
+            % (len(bad), "" if one else "s", "its" if one else "their", " has" if one else "s have"),
+            "They were probably named on an older computer. Folio Chord can rename %s on disk as that "
+            "computer wrote %s, and add %s:\n\n%s" % ("it" if one else "them", "it" if one else "them",
+                                                     "it" if one else "them", shown),
+            [("Leave Them", False), ("Fix the Names", True)])
+        if not fix:
+            return bad
+        added, failed = 0, []
+        for b in bad:
+            try:
+                new = library.fix_name(b)
+            except OSError as e:
+                failed.append("%s (%s)" % (os.fsencode(b).decode("utf-8", "replace"), e.strerror or e))
+                continue
+            if self.lib.add_file(new):
+                added += 1
+        self.lib.changed()
+        if failed:
+            self.info("%d song%s renamed and added. These couldn't be renamed:\n\n%s"
+                      % (added, "" if added == 1 else "s", "\n".join(failed[:12])))
         return bad
 
     def report_unreadable(self):

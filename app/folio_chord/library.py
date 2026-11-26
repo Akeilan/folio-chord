@@ -744,6 +744,48 @@ class Library:
         return self.new_playlist(name or os.path.splitext(os.path.basename(path))[0], tracks=tids)
 
 
+def _readable(part):
+    """A name's bytes as text: UTF-8 when they are, else as an older Windows (cp1252) or Mac
+    computer wrote them; latin-1 reads anything."""
+    for enc in ("utf-8", "cp1252", "mac_roman", "latin-1"):
+        try:
+            t = part.decode(enc)
+        except UnicodeDecodeError:
+            continue
+        if enc == "mac_roman" or all(c.isprintable() for c in t):
+            return t
+    return part.decode("latin-1")
+
+
+def readable_name(path):
+    """The path with every part that isn't valid text read the way an older computer wrote it."""
+    return os.fsdecode(b"/".join(os.fsencode(_readable(p)) for p in os.fsencode(path).split(b"/")))
+
+
+def fix_name(path):
+    """Rename on disk every part of path that isn't valid text (folders too), as readable_name reads
+    it; returns the new path. A folder renamed for one song is found already renamed for the next."""
+    cur = b""
+    for i, part in enumerate(os.fsencode(path).split(b"/")):
+        if i == 0 and part == b"":
+            cur = b"/"
+            continue
+        here = os.path.join(cur, part) if cur else part
+        try:
+            part.decode("utf-8")
+            cur = here
+            continue
+        except UnicodeDecodeError:
+            pass
+        new = os.path.join(cur, os.fsencode(_readable(part))) if cur else os.fsencode(_readable(part))
+        if os.path.lexists(here) and not os.path.lexists(new):
+            os.rename(here, new)
+        elif os.path.lexists(here) and os.path.lexists(new):
+            raise FileExistsError(17, "a file of the readable name is already there", os.fsdecode(new))
+        cur = new
+    return os.fsdecode(cur)
+
+
 def m3u_safe(path):
     """Whether a file name fits on one playlist line (no line break in it, C11-14)."""
     return not any(c in (path or "") for c in "\r\n\x85\u2028\u2029")

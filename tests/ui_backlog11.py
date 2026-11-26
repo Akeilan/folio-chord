@@ -163,6 +163,17 @@ def main():
     check(any("broken track.mp3" in s and "couldn't be read" in s for s in said[n0:]), "C11-11: a file that can't be read is reported", said[n0:])
     check(any(r["path"].endswith("flac named mp3.mp3") for r in lib.tracks()), "C11-11: a FLAC file named .mp3 comes in")
 
+    # ---- C8-02 a song named on an older computer: offered a fix, renamed and added
+    od = os.path.join(tmp, "olddrive").encode()
+    os.makedirs(od + b"/Caf\xe9")
+    shutil.copy(songs["Blue Train"], os.fsdecode(od + b"/Caf\xe9/R\xe9sum\xe9.flac"))
+    answer("Choose", lambda dl: 2)          # Fix the Names
+    w.add_paths([os.fsdecode(od)])
+    pump(0.5)
+    dialogs.RESPONSE.pop("Choose", None)
+    check(any(r["path"].endswith("/Café/Résumé.flac") for r in lib.tracks()) and os.path.exists(os.fsdecode(od) + "/Café/Résumé.flac"),
+          "C8-02: Fix the Names renames a song from an older computer and adds it")
+
     # ---- C11-14 exporting a playlist with a name it can't hold says so
     odd = os.path.join(bad_dir, "two\nlines.flac")
     shutil.copy(songs["Sonata in C"], odd)

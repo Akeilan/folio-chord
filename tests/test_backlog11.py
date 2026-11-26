@@ -268,6 +268,24 @@ check(left == [odd] and plain in text and "lines.flac" not in text,
 back = plib.import_m3u(out)
 check([r["path"] for r in plib.playlist_tracks(back)] == [plain], "C11-14: the playlist reads back with no broken entries")
 
+# ---------------------------------------------------------------- C8-02 names from an older computer, fixed
+od = os.path.join(TMP, "olddrive").encode()
+os.makedirs(od + b"/Caf\xe9 Album")
+shutil.copy(songs["Blue Train"], os.fsdecode(od + b"/Caf\xe9 Album/01 R\xe9sum\xe9.flac"))
+shutil.copy(songs["Sonata in C"], os.fsdecode(od + b"/Caf\xe9 Album/02 Na\xefve.flac"))
+olib = L.Library(os.path.join(TMP, "lib-o", "library.db"))
+olib.add_folder(os.fsdecode(od))
+olib.scan()
+check(len(olib.bad_names) == 2 and not olib.q("select id from tracks"), "C8-02: names that aren't valid text are held back")
+check(L.readable_name(olib.bad_names[0]).endswith("Café Album/01 Résumé.flac"), "C8-02: and read the way the older computer wrote them",
+      L.readable_name(olib.bad_names[0]))
+new = [L.fix_name(b) for b in list(olib.bad_names)]
+for p in new:
+    olib.add_file(p)
+got = sorted(os.path.basename(r["path"]) for r in olib.q("select path from tracks"))
+check(got == ["01 Résumé.flac", "02 Naïve.flac"] and all(os.path.exists(p) for p in new),
+      "C8-02: fixing renames the files and their folder, and the songs come in", got)
+
 print("%d checks, %d failed" % (N[0], len(FAILS)))
 print("all passed" if not FAILS else "FAILED")
 sys.stdout.flush()

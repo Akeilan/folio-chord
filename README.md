@@ -29,6 +29,11 @@ internet radio and podcasts. Part of Folio Studio.
 The Store, sign-in, Match and device sync aren't part of it; their menu items say so. Nothing is
 sent anywhere except the requests to the directories above when you use them.
 
+## What's new in 0.4.1
+
+- Songs whose file names came from an older computer (not valid text) are no longer left out: Chord
+  offers to rename them as that computer wrote them, and adds them.
+
 ## What's new in 0.4
 
 - A shared library makes a computer wait after five wrong passcodes; new passcodes need six characters.
