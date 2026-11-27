@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 import gi
@@ -36,6 +37,11 @@ FORMATS = {
 }
 QUALITY = {"AAC": [128, 192, 256, 320], "MP3": [128, 160, 192, 256, 320]}
 CD_SECONDS = 80 * 60
+
+
+# Windows: GStreamer there has no CD source and wodim isn't built for it, so discs stay a Linux feature
+BURN_MISSING = ("Burning discs isn't available in the Windows version of Folio Chord." if sys.platform == "win32"
+                else "Burning discs needs wodim (sudo apt install wodim).")
 
 
 def drives():
@@ -271,7 +277,7 @@ def burn(paths, device, kind="audio", gap=2.0, speed=0, progress=None, log=None)
     Returns the burner's exit status."""
     cmd = burner()
     if not cmd:
-        raise RuntimeError("Burning discs needs wodim (sudo apt install wodim).")
+        raise RuntimeError(BURN_MISSING)
     work = tempfile.mkdtemp(prefix="chord-burn-")
     try:
         if kind == "audio":

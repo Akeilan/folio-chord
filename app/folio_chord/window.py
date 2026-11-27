@@ -1853,6 +1853,10 @@ class Window(Gtk.ApplicationWindow):
         if not rows:
             return None
         uri = GLib.filename_to_uri(rows[0]["path"], None)
+        from . import folio_os
+        if folio_os.WINDOWS:
+            folio_os.show_in_folder(rows[0]["path"])
+            return uri
         try:
             from gi.repository import Gio
             bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)

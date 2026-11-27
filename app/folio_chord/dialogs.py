@@ -1248,7 +1248,7 @@ def burn(win, name, rows):
     d.body.pack_start(g, False, False, 0)
     warn = Gtk.Label(xalign=0)
     if not cd.burner():
-        warn.set_text("Burning needs wodim: sudo apt install wodim")
+        warn.set_text(cd.BURN_MISSING)
     elif not drives:
         warn.set_text("No CD burner was found.")
     elif not cd.fits(total):

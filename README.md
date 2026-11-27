@@ -29,6 +29,10 @@ internet radio and podcasts. Part of Folio Studio.
 The Store, sign-in, Match and device sync aren't part of it; their menu items say so. Nothing is
 sent anywhere except the requests to the directories above when you use them.
 
+## What's new in 0.5
+
+- Runs on Windows as part of Folio Studio's MSI: passcodes in Windows' Credential Manager, the file shown in Explorer, light or dark as Windows is set. Discs stay a Linux feature.
+
 ## What's new in 0.4.1
 
 - Songs whose file names came from an older computer (not valid text) are no longer left out: Chord

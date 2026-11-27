@@ -40,6 +40,10 @@ class Mpris:
         self.app = app
         self.conn = None
         self.name = "org.mpris.MediaPlayer2.folio_chord"
+        import sys
+        if sys.platform == "win32":
+            # Windows has no session bus; its media keys reach the window as key presses
+            return
         try:
             self.conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         except GLib.Error:

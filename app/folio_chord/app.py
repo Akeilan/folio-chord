@@ -665,7 +665,8 @@ class ChordApp(Gtk.Application):
         if self.settings["sound_check"] and not os.environ.get("FOLIO_CHORD_NO_SCAN"):
             self.analyser.start()
         icons = os.environ.get("FOLIO_CHORD_SHARE") or os.path.join(os.path.dirname(__file__), "..", "..", "share")
-        for d in (icons, "/usr/share/folio-chord"):
+        for d in (icons, os.path.join(os.environ.get("FOLIO_ROOT") or "/nonexistent", "share", "folio-chord"),
+                  "/usr/share/folio-chord"):
             p = os.path.join(d, "icons")
             if os.path.isdir(p):
                 Gtk.IconTheme.get_default().append_search_path(p)
