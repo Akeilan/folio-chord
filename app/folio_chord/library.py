@@ -1,5 +1,7 @@
 """The library (C3-01, C3-03): songs, playlists, Smart Playlists, play counts and ratings, kept in
-SQLite in the data folder. Songs come from the music folders the library watches.
+SQLite in the data folder. Songs come from the music folders the library watches; movies, TV
+episodes, music videos and home videos (C12-02) from the video folders it is given, and only from
+those. A track's "media" says which it is: song, movie, tv, musicvideo or home.
 
 Ratings are 0-100 in steps of 20 (one to five stars), as iTunes keeps them.
 """
@@ -10,7 +12,7 @@ import sqlite3
 import threading
 import time
 
-from . import tags
+from . import tags, video
 
 SCHEMA = """
 create table if not exists tracks(
@@ -25,6 +27,7 @@ create table if not exists tracks(
   remember_position integer default 0, position real default 0, skip_shuffle integer default 0,
   rg_measured integer default 0);
 create table if not exists folders(path text primary key);
+create table if not exists video_folders(path text primary key);
 create table if not exists playlists(
   id integer primary key, name text, kind text, parent integer, rules text, position integer default 0);
 create table if not exists playlist_items(playlist integer, track integer, pos integer);
@@ -40,6 +43,7 @@ FIELDS = [
     ("Date Added", "date_added", "date"), ("Date Modified", "date_modified", "date"),
     ("Disc Number", "disc_no", "number"), ("Genre", "genre", "text"), ("Grouping", "grouping", "text"),
     ("Kind", "kind", "text"), ("Last Played", "last_played", "date"), ("Last Skipped", "last_skipped", "date"),
+    ("Media Kind", "media", "media"), ("Show", "show", "text"), ("Season", "season", "number"),
     ("Name", "title", "text"), ("Plays", "play_count", "number"), ("Rating", "rating", "rating"),
     ("Sample Rate", "sample_rate", "number"), ("Size", "size", "number"), ("Skips", "skip_count", "number"),
     ("Time", "duration", "number"), ("Track Number", "track_no", "number"), ("Year", "year", "number"),
@@ -51,7 +55,14 @@ OPS = {
     "rating": ["is", "is not", "is greater than", "is less than", "is in the range"],
     "date": ["is in the last", "is not in the last", "is after", "is before"],
     "bool": ["is true", "is false"],
+    "media": ["is", "is not"],
 }
+# what each section of the library holds (C12-02)
+SECTIONS = {"music": ("song",), "movies": ("movie", "home"), "tv": ("tv",), "musicvideos": ("musicvideo",)}
+SONGS = "not missing and media='song'"
+VIDEO_COLUMNS = (("media", "text default 'song'"), ("show", "text default ''"), ("season", "integer default 0"),
+                 ("episode", "integer default 0"), ("description", "text default ''"), ("width", "integer default 0"),
+                 ("height", "integer default 0"))
 UNITS = {"days": 86400, "weeks": 7 * 86400, "months": 30 * 86400}
 LIMIT_BY = {"items": None, "minutes": "duration", "hours": "duration", "MB": "size", "GB": "size"}
 SELECTED_BY = {
@@ -154,6 +165,11 @@ def _clause(spec, now, members, depth=0):
                 parts.append("coalesce(%s,0) < ?" % col); params.append(_num(v))
         elif kind == "bool":
             parts.append("coalesce(%s,0) %s 0" % (col, "<>" if op == "is true" else "="))
+        elif kind == "media":
+            # Media Kind (C12-02): Music, Movie, TV Show, Music Video or Home Video
+            want = {n.lower(): k for k, n in video.MEDIA_NAMES.items()}.get(str(v or "").strip().lower(), str(v or ""))
+            parts.append("coalesce(media,'song') %s ?" % ("=" if op == "is" else "<>"))
+            params.append(want)
     joiner = " and " if spec.get("match", "all") == "all" else " or "
     return (joiner.join("(%s)" % p for p in parts) if parts else "1"), params
 
@@ -165,6 +181,10 @@ def rules_sql(spec, now=None, members=None):
     "Playlist is / is not" rule."""
     now = time.time() if now is None else now
     where, params = _clause(spec, now, members)
+    if not _mentions_media(spec):
+        # a Smart Playlist is music unless one of its rules names a Media Kind (C12-01), so the
+        # playlists made before videos came in hold what they always held
+        where = "(%s) and media='song'" % where
     if spec.get("checked_only"):
         where = "(%s) and checked" % where
     where = "(%s) and not missing" % where
@@ -178,6 +198,16 @@ def rules_sql(spec, now=None, members=None):
     if limit and (not isinstance(limit, (list, tuple)) or len(limit) < 2 or limit[1] not in LIMIT_BY):
         limit = None
     return where, params, order, limit
+
+
+def _mentions_media(spec):
+    for r in (spec or {}).get("rules") or []:
+        if isinstance(r, dict):
+            if _mentions_media(r):
+                return True
+        elif r and r[0] == "media":
+            return True
+    return False
 
 
 def _esc(s):
@@ -236,7 +266,7 @@ class Library:
             self.db.executescript(SCHEMA)
             # columns added since the first release, for libraries made by it
             have = {r[1] for r in self.db.execute("pragma table_info(tracks)")}
-            for col, decl in (("rg_measured", "integer default 0"),):
+            for col, decl in (("rg_measured", "integer default 0"),) + VIDEO_COLUMNS:
                 if col not in have:
                     self.db.execute("alter table tracks add column %s %s" % (col, decl))
             if not self.get("seeded"):
@@ -308,6 +338,38 @@ class Library:
             self.db.execute("delete from folders where path=?", (path,))
             self.db.commit()
 
+    def video_folders(self):
+        return [r[0] for r in self.q("select path from video_folders order by path")]
+
+    def add_video_folder(self, path):
+        path = os.path.abspath(path)
+        with self.lock:
+            self.db.execute("insert or ignore into video_folders(path) values(?)", (path,))
+            self.db.commit()
+
+    def remove_video_folder(self, path):
+        with self.lock:
+            self.db.execute("delete from video_folders where path=?", (path,))
+            self.db.commit()
+
+    def in_video_folder(self, path):
+        return any(path.startswith(f.rstrip("/") + "/") for f in self.video_folders())
+
+    def videos_only_in(self, path, keep=()):
+        """The videos inside path that no other video folder in keep holds."""
+        pre = os.path.abspath(path).rstrip("/") + "/"
+        others = [os.path.abspath(k).rstrip("/") + "/" for k in keep if os.path.abspath(k) != os.path.abspath(path)]
+        return [r["id"] for r in self.q("select id, path from tracks where media != 'song'") if r["path"].startswith(pre)
+                and not any(r["path"].startswith(o) for o in others)]
+
+    def videos(self, section="all", where="not missing"):
+        """The videos of a section: "movies" (with home videos), "tv", "musicvideos", or "all"."""
+        kinds = SECTIONS.get(section, ("movie", "home", "tv", "musicvideo"))
+        order = {"tv": "show collate nocase, season, episode, title collate nocase",
+                 "musicvideos": "artist collate nocase, title collate nocase"}.get(section, "title collate nocase")
+        return self.q("select * from tracks where %s and media in (%s) order by %s"
+                      % (where, ",".join("'%s'" % k for k in kinds), order))
+
     def songs_only_in(self, path, keep=()):
         """The songs inside path that no other folder in keep holds (C8-23)."""
         pre = os.path.abspath(path).rstrip("/") + "/"
@@ -316,8 +378,10 @@ class Library:
                 and not any(r["path"].startswith(o) for o in others)]
 
     # ---------------------------------------------------------------- tracks
-    def add_file(self, path, commit=True):
-        """Add or refresh one song file; returns its id (None if it isn't a song)."""
+    def add_file(self, path, commit=True, as_video=None):
+        """Add or refresh one song or video file; returns its id (None if it is neither). A video
+        comes in from a video folder, or when as_video says so (added by hand, C12-02); one in a
+        music folder alone stays out, as before."""
         path = os.path.abspath(path)
         try:
             path.encode("utf-8")
@@ -341,17 +405,37 @@ class Library:
             same = self.same_file(path, st)
             if same is not None:
                 return same
-        try:
-            t = tags.read(path)
-        except tags.NotASong:
-            return None
-        except Exception:       # noqa: BLE001
-            if path not in self.unreadable:
-                self.unreadable.append(path)
-            return None
+        want_video = as_video if as_video is not None else (video.is_video(path) and self.in_video_folder(path))
+        t = None
+        if want_video:
+            try:
+                t = video.read(path)
+            except Exception:       # noqa: BLE001 — not a video after all (an .mp4 song, say)
+                t = None
+            if t is None and not any(path.startswith(f.rstrip("/") + "/") for f in self.folders()) and as_video is None:
+                return None
+        if t is None:
+            try:
+                t = tags.read(path)
+            except tags.NotASong:
+                return None
+            except Exception:       # noqa: BLE001
+                if path not in self.unreadable:
+                    self.unreadable.append(path)
+                return None
+            t.update(media="song", show="", season=0, episode=0, description="", width=0, height=0)
         cols = ["title", "artist", "album_artist", "album", "genre", "composer", "year", "track_no", "track_count",
                 "disc_no", "disc_count", "comments", "compilation", "bpm", "grouping", "rg_track", "rg_album",
-                "duration", "bitrate", "sample_rate", "channels", "kind", "has_art"]
+                "duration", "bitrate", "sample_rate", "channels", "kind", "has_art",
+                "media", "show", "season", "episode", "description", "width", "height"]
+        if r and t["media"] != "song":
+            # a video's kind, show and episode set in Get Info stay when the file is read again
+            old = self.track(r["id"])
+            if old is not None and old["media"] not in (None, "song"):
+                for c in ("media", "show", "season", "episode", "title", "description", "genre", "year", "artist",
+                          "album", "track_no", "disc_no", "comments"):
+                    if old[c] not in (None, "", 0) and self.get("video_set:%d" % r["id"]):
+                        t[c] = old[c]
         vals = [t[c] if not isinstance(t[c], bool) else int(t[c]) for c in cols]
         now = time.time()
         with self.lock:
@@ -409,9 +493,22 @@ class Library:
                     n += 1
                     if progress and n % 25 == 0:
                         progress(n)
+        for top in self.video_folders():
+            for p in walk_videos(top):
+                if stop and stop():
+                    return n, 0
+                try:
+                    tid = self.add_file(p, commit=False, as_video=True)
+                except Exception:       # noqa: BLE001
+                    tid = None
+                if tid:
+                    seen.add(tid)
+                    n += 1
+                    if progress and n % 10 == 0:
+                        progress(n)
         with self.lock:
             self.db.commit()
-        tops = self.folders()
+        tops = self.folders() + self.video_folders()
         gone = 0
         for r in self.q("select id, path from tracks where missing=0"):
             if r["id"] in seen:
@@ -472,7 +569,7 @@ class Library:
         r = self.q("select * from tracks where id=?", (tid,))
         return r[0] if r else None
 
-    def tracks(self, where="not missing", params=(), order="album_artist_sort", limit=None):
+    def tracks(self, where=SONGS, params=(), order="album_artist_sort", limit=None):
         o = {"album_artist_sort": "coalesce(nullif(album_artist,''), artist) collate nocase, album collate nocase, disc_no, track_no, title collate nocase"}.get(order, order)
         sql = "select * from tracks where %s order by %s" % (where, o)
         if limit:
@@ -525,7 +622,11 @@ class Library:
         else:
             t = "%.1f minutes" % (secs / 60)
         s = "%.1f GB" % (size / 1e9) if size >= 1e9 else "%.1f MB" % (size / 1e6)
-        return "%d %s, %s, %s" % (n, "song" if n == 1 else "songs", t, s)
+        kinds = {(r["media"] if "media" in r.keys() else None) or "song" for r in rows}
+        word = {"movie": "movie", "home": "video", "tv": "episode", "musicvideo": "music video"}.get(kinds.pop(), "video") \
+            if kinds and "song" not in kinds and len(kinds) == 1 else "video" if kinds and "song" not in kinds else \
+            "item" if len(kinds) > 1 else "song"
+        return "%d %s, %s, %s" % (n, word if n == 1 else word + "s", t, s)
 
     def browse(self, rows, column):
         """The distinct values of a column (genre, artist, album) among rows, sorted."""
@@ -789,6 +890,21 @@ def fix_name(path):
 def m3u_safe(path):
     """Whether a file name fits on one playlist line (no line break in it, C11-14)."""
     return not any(c in (path or "") for c in "\r\n\x85\u2028\u2029")
+
+
+def walk_videos(top):
+    """The video files under top, as walk_audio does it."""
+    seen = set()
+    for d, dirs, files in os.walk(top, followlinks=True):
+        real = os.path.realpath(d)
+        if real in seen:
+            dirs[:] = []
+            continue
+        seen.add(real)
+        dirs[:] = sorted((x for x in dirs if not x.startswith(".")), key=lambda x: (os.path.islink(os.path.join(d, x)), x))
+        for fn in sorted(files):
+            if video.is_video(fn) and not fn.startswith("."):
+                yield os.path.join(d, fn)
 
 
 def walk_audio(top):

@@ -140,7 +140,7 @@ class Share:
 
     # ---- the song details and the files
     def info(self):
-        n = len(self.lib.q("select id from tracks where not missing"))
+        n = len(self.lib.q("select id from tracks where not missing and media='song'"))
         return {"folio": "share", "version": 1, "name": self.name, "songs": n,
                 "playlist_count": len(self.playlists()), "app": VERSION,
                 "needs_pass": bool(self.passcode)}
@@ -156,14 +156,15 @@ class Share:
                 for p in self.lib.playlists() if p["kind"] in ("playlist", "smart")]
 
     def playlist(self, pid):
-        return [r["id"] for r in self.lib.playlist_tracks(pid)]
+        # a shared library is music: videos in a playlist stay at home (C12-02)
+        return [r["id"] for r in self.lib.playlist_tracks(pid) if (r["media"] or "song") == "song"]
 
     def path_of(self, tid):
         if not 0 < tid < 2 ** 62:               # a number SQLite can't hold is no song (C11-07)
             return None
         r = self.lib.track(tid)
-        if r is None or r["missing"]:
-            return None
+        if r is None or r["missing"] or (r["media"] or "song") != "song":
+            return None         # only songs are shared, so a video's number serves nothing
         p = r["path"]
         return p if p and os.path.isfile(p) else None
 

@@ -35,7 +35,7 @@ def read(path):
 def import_library(lib, path):
     """Bring ratings, counts, dates and playlists across. Returns a summary dict."""
     d = read(path)
-    rows = lib.q("select * from tracks where not missing")
+    rows = lib.q("select * from tracks where not missing and media='song'")
     by_tail = {}
     by_tags = {}
     for r in rows:

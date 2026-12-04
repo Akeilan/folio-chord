@@ -49,7 +49,7 @@ class Analyser:
     def _run(self):
         try:
             while not self.stop:
-                rows = self.lib.q("select id, path from tracks where rg_track is null and not missing "
+                rows = self.lib.q("select id, path from tracks where rg_track is null and not missing and media='song' "
                                   "and coalesce(rg_measured,0)=0 limit 20")
                 if not rows:
                     break

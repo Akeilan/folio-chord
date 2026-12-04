@@ -15,6 +15,7 @@ from . import APP_ID, APP_NAME, VERSION, appearance, fontfix, library, player, p
 
 DEFAULTS = {
     "music_folders": None,            # None: ~/Music
+    "video_folders": [],              # C12-02: only the folders added for videos
     "media_folder": None,             # where imported CDs go; None: ~/Music
     "import_format": "AAC", "import_kbps": 256, "cd_lookup": True, "cd_after_import": "nothing",
     "crossfade": False, "crossfade_secs": 6, "sound_check": False, "volume": 0.8,
@@ -154,12 +155,16 @@ class Playback:
         if r is None or not r["path"] or not os.path.exists(r["path"]):
             return None             # deleted from the library, or its file has gone (C8-06, C8-14)
         start = r["start_time"] or 0
-        if r["remember_position"] and (r["position"] or 0) > 5 and (r["position"] or 0) < (r["duration"] or 0) - 5:
+        is_video = (r["media"] or "song") != "song"
+        # a movie or an episode carries on where it was left, as iTunes does (C12-04)
+        remember = r["remember_position"] or is_video
+        if remember and (r["position"] or 0) > 5 and (r["position"] or 0) < (r["duration"] or 0) - 5:
             start = r["position"]       # C3-13: carry on where it was left
         return {"kind": "song", "id": tid, "uri": player.uri_of(r["path"]), "title": r["title"], "artist": r["artist"],
                 "album": r["album"], "duration": r["duration"], "rg": r["rg_track"], "start": start,
                 "stop": r["stop_time"] or 0, "volume_adjust": r["volume_adjust"] or 0, "path": r["path"],
-                "eq": r["eq"] or ""}
+                "eq": r["eq"] or "", "video": is_video, "media": r["media"] or "song",
+                "show": r["show"] or "", "season": r["season"] or 0, "episode": r["episode"] or 0}
 
     def episode_item(self, eid):
         e = self.app.pods.episode(eid)
@@ -167,10 +172,13 @@ class Playback:
             return None
         p = self.app.pods.show(e["podcast"])
         uri = player.uri_of(e["file"]) if e["file"] and os.path.exists(e["file"]) else e["url"]
+        from . import video
+        # a video podcast's episodes play with their picture (C12-05)
+        is_video = (e["mime"] or "").startswith("video/") or video.is_video((e["file"] or e["url"] or "").split("?")[0])
         return {"kind": "episode", "id": eid, "uri": uri, "title": e["title"], "artist": p["title"] if p else "",
                 "album": p["author"] if p else "", "duration": e["duration"], "rg": None,
                 "start": e["position"] if e["position"] and e["position"] > 5 else 0, "stop": 0,
-                "stream": not uri.startswith("file:"), "artwork": p["artwork"] if p else ""}
+                "stream": not uri.startswith("file:"), "artwork": p["artwork"] if p else "", "video": is_video}
 
     def shared_item(self, i):
         """A song from another Chord's library: streamed over the network, not read from a file."""
@@ -610,7 +618,7 @@ class Playback:
                 self.app.pods.set(n["id"], position=pos, new=0)
         elif n and n.get("kind") == "song" and self.engine.state in ("playing", "paused"):
             r = self.lib.track(n["id"])
-            if r and r["remember_position"]:
+            if r and (r["remember_position"] or (r["media"] or "song") != "song"):
                 with self.lib.lock:
                     self.lib.db.execute("update tracks set position=? where id=?", (self.engine.position(), n["id"]))
                     self.lib.db.commit()
@@ -650,6 +658,9 @@ class ChordApp(Gtk.Application):
         for f in self.settings["music_folders"]:
             if os.path.isdir(f):
                 self.lib.add_folder(f)
+        for f in self.settings.get("video_folders") or []:
+            if os.path.isdir(f):
+                self.lib.add_video_folder(f)
         self.pods = podcasts.Podcasts(self.lib, os.path.join(self.media_folder(), "Podcasts"))
         self.radio = radio.Directory()
         self.playback = Playback(self)

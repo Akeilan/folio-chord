@@ -165,9 +165,17 @@ def _chooser(win, title, action, name=None):
     return c
 
 
-def choose_files(win, title, audio=False, patterns=None, multiple=True):
+def choose_files(win, title, audio=False, patterns=None, multiple=True, video=False):
     c = _chooser(win, title, Gtk.FileChooserAction.OPEN)
     c.set_select_multiple(multiple)
+    if audio and video:
+        from . import video as vid
+        f = Gtk.FileFilter()
+        f.set_name("Music and Videos")
+        for e in tags.EXTENSIONS + vid.EXTENSIONS:
+            f.add_pattern("*" + e)
+            f.add_pattern("*" + e.upper())
+        c.add_filter(f)
     if audio:
         f = Gtk.FileFilter()
         f.set_name("Music")
@@ -246,11 +254,15 @@ class InfoDialog(Dialog):
         self.body.pack_start(self.nb, True, True, 0)
         self.entries = {}
         self.touched = set()
+        # videos (C12-06): a Video page for the kind, show, season, episode and description
+        self.videos = all((r["media"] or "song") != "song" for r in self.rows())
         if not self.multi:
             self._summary_page()
         self._info_page()
+        if self.videos:
+            self._video_page()
         self._options_page()
-        if not self.multi:
+        if not self.multi and not self.videos:
             self._lyrics_page()
         self._art_page()
         self.load()
@@ -305,6 +317,33 @@ class InfoDialog(Dialog):
         self.comp = Gtk.CheckButton(label="Part of a compilation")
         self.comp.connect("toggled", lambda w: None if getattr(self, "_loading", False) else self.touched.add("compilation"))
         g.attach(self.comp, 1, r, 3, 1)
+        b.pack_start(g, False, False, 0)
+
+    def _video_page(self):
+        from . import video
+        b = self._page("Video")
+        g = grid()
+        g.attach(lab("Media Kind"), 0, 0, 1, 1)
+        self.media = Gtk.ComboBoxText()
+        for k in ("movie", "tv", "musicvideo", "home"):
+            self.media.append(k, video.MEDIA_NAMES[k])
+        self.media.connect("changed", lambda w: None if getattr(self, "_loading", False) else self.touched.add("media"))
+        g.attach(self.media, 1, 0, 2, 1)
+        g.attach(lab("Show"), 0, 1, 1, 1)
+        g.attach(self._entry("show", 36), 1, 1, 3, 1)
+        g.attach(lab("Season"), 0, 2, 1, 1)
+        g.attach(self._entry("season", 4), 1, 2, 1, 1)
+        g.attach(lab("Episode"), 2, 2, 1, 1)
+        g.attach(self._entry("episode", 4), 3, 2, 1, 1)
+        g.attach(lab("Description"), 0, 3, 1, 1)
+        self.desc = Gtk.TextView()
+        self.desc.set_wrap_mode(Gtk.WrapMode.WORD)
+        self.desc.get_buffer().connect("changed", lambda *_: None if getattr(self, "_loading", False) else self.touched.add("description"))
+        sw = Gtk.ScrolledWindow()
+        sw.set_size_request(320, 110)
+        sw.set_shadow_type(Gtk.ShadowType.IN)
+        sw.add(self.desc)
+        g.attach(sw, 1, 3, 3, 1)
         b.pack_start(g, False, False, 0)
 
     def _options_page(self):
@@ -396,6 +435,14 @@ class InfoDialog(Dialog):
             self.entries[key].set_text(str(v) if v else "")
             self.entries[key].set_placeholder_text("Mixed" if v is None and self.multi else "")
         self.comp.set_active(bool(common("compilation")))
+        if self.videos:
+            self.media.set_active_id(common("media") or "")
+            self.entries["show"].set_text(common("show") or "")
+            for key in ("season", "episode"):
+                v = common(key)
+                self.entries[key].set_text(str(v) if v else "")
+                self.entries[key].set_placeholder_text("Mixed" if v is None and self.multi else "")
+            self.desc.get_buffer().set_text(common("description") or "")
         self.vol.set_value(common("volume_adjust") or 0)
         self.eq.set_active_id(common("eq") or "")
         self.rating.set_active_id(str(common("rating") or 0))
@@ -408,17 +455,21 @@ class InfoDialog(Dialog):
             self.start_e.set_text(views.fmt_time(r["start_time"] or 0))
             self.stop_c.set_active(bool(r["stop_time"]))
             self.stop_e.set_text(views.fmt_time(r["stop_time"] or r["duration"]))
-            pb = art.for_song(r["path"], 96) or art.placeholder(96, self.win.dark)
+            pb = self._art(r, 96) or art.placeholder(96, self.win.dark)
             self.sum_art.set_from_pixbuf(pb)
-            try:
-                self.lyrics.get_buffer().set_text(tags.lyrics(r["path"]))
-            except Exception:       # noqa: BLE001
-                self.lyrics.get_buffer().set_text("")
+            if not self.videos:
+                try:
+                    self.lyrics.get_buffer().set_text(tags.lyrics(r["path"]))
+                except Exception:       # noqa: BLE001
+                    self.lyrics.get_buffer().set_text("")
             self.sum_head.set_markup("<b>%s</b>\n%s\n%s\n<small>%s</small>" % tuple(GLib.markup_escape_text(x or "") for x in (
                 r["title"], r["artist"], r["album"], views.fmt_time(r["duration"]))))
             for c in self.sum_grid.get_children():
                 self.sum_grid.remove(c)
-            facts = [("Kind", r["kind"]), ("Size", "%.1f MB" % ((r["size"] or 0) / 1e6)),
+            from . import video
+            kind = ("%s, %d × %d" % (video.MEDIA_NAMES.get(r["media"], "Video"), r["width"], r["height"]) if r["width"]
+                    else video.MEDIA_NAMES.get(r["media"], "Video")) if self.videos else r["kind"]
+            facts = [("Kind", kind), ("Size", "%.1f MB" % ((r["size"] or 0) / 1e6)),
                      ("Bit Rate", "%d kbps" % r["bitrate"] if r["bitrate"] else ""),
                      ("Sample Rate", "%.1f kHz" % (r["sample_rate"] / 1000.0) if r["sample_rate"] else ""),
                      ("Date Modified", views.fmt_date(r["date_modified"])), ("Date Added", views.fmt_date(r["date_added"])),
@@ -436,9 +487,53 @@ class InfoDialog(Dialog):
             self.next_b.set_sensitive(self.pos < len(self.ids) - 1)
         else:
             self.set_title("Multiple Item Information")
-        pb = art.for_song(r["path"], 256) if (not self.multi or len({x["album"] for x in rows}) == 1) else None
+        pb = self._art(r, 256) if (not self.multi or len({x["album"] for x in rows}) == 1) else None
         self.art_img.set_from_pixbuf(pb or art.placeholder(256, self.win.dark))
         self._loading = False
+
+    def _art(self, r, size):
+        if self.videos:
+            from . import video
+            return video.poster(r["path"], size)
+        return art.for_song(r["path"], size)
+
+    def _save_videos(self, ids, ch):
+        """Videos: MP4, M4V and MOV files take the change into their own tags; any other kind keeps
+        it in the library, where a later check of the folder leaves it alone (C12-06)."""
+        from . import video
+        errors = []
+        for tid in ids:
+            r = self.lib.track(tid)
+            try:
+                wrote = video.write(r["path"], ch) if ch else True
+                if self.new_art != "keep":
+                    mime = "image/png" if (self.new_art or b"")[:4] == b"\x89PNG" else "image/jpeg"
+                    if not video.set_artwork(r["path"], self.new_art, mime):
+                        errors.append("%s: artwork can be kept only in MP4, M4V and MOV files"
+                                      % os.path.basename(r["path"]))
+                if ch and not wrote:
+                    db = {k: v for k, v in ch.items() if k in ("title", "artist", "album_artist", "album", "grouping", "composer",
+                                                              "comments", "genre", "year", "media", "show", "season",
+                                                              "episode", "description")}
+                    media = ch.get("media", r["media"])
+                    if media == "tv":
+                        if "show" in ch:
+                            db["album"] = ch["show"]
+                        if "episode" in ch:
+                            db["track_no"] = ch["episode"]
+                        if "season" in ch:
+                            db["disc_no"] = ch["season"]
+                    self.lib.put("video_set:%d" % tid, "1")
+                    self.lib.update([tid], **db)
+                elif ch or self.new_art != "keep":
+                    self.lib.add_file(r["path"], as_video=True)
+            except Exception as e:      # noqa: BLE001
+                errors.append("%s: %s" % (os.path.basename(r["path"]), e))
+        if self.new_art != "keep":
+            art._cache.clear()
+        if ch or self.new_art != "keep":
+            self.lib.changed()
+        return errors
 
     NUMBER_NAMES = {"year": "a year", "bpm": "a BPM", "track_no": "a track number", "track_count": "a number of tracks",
                     "disc_no": "a disc number", "disc_count": "a number of discs"}
@@ -493,6 +588,18 @@ class InfoDialog(Dialog):
                 ch[key] = int(t) if t.isascii() and t.isdigit() else 0
         if "compilation" in self.touched:
             ch["compilation"] = self.comp.get_active()
+        if self.videos:
+            if "media" in self.touched and self.media.get_active_id():
+                ch["media"] = self.media.get_active_id()
+            if "show" in self.touched:
+                ch["show"] = self.entries["show"].get_text().strip()
+            for key in ("season", "episode"):
+                if key in self.touched:
+                    t = self.entries[key].get_text().strip()
+                    ch[key] = int(t) if t.isascii() and t.isdigit() else 0
+            if "description" in self.touched:
+                b = self.desc.get_buffer()
+                ch["description"] = b.get_text(b.get_start_iter(), b.get_end_iter(), False).strip()
         return ch
 
     def save(self):
@@ -527,7 +634,10 @@ class InfoDialog(Dialog):
             if st != (r["start_time"] or 0) or sp != (r["stop_time"] or 0):
                 db["start_time"], db["stop_time"] = st, sp
         errors = []
-        for tid in ids:
+        if self.videos:
+            errors = self._save_videos(ids, ch)
+            ch = {}
+        for tid in ids if not self.videos else []:
             r = self.lib.track(tid)
             try:
                 if ch:
@@ -683,13 +793,17 @@ class RuleGroup:
         plist = Gtk.ComboBoxText()
         for p in self.dlg.win.lib.playlists():
             plist.append(str(p["id"]), p["name"])
+        mediacb = Gtk.ComboBoxText()       # Media Kind (C12-02)
+        from . import video
+        for mk in ("song", "movie", "tv", "musicvideo", "home"):
+            mediacb.append(mk, video.MEDIA_NAMES[mk])
         add = Gtk.Button(label="+")
         add.set_tooltip_text("Add a rule")
         nest = Gtk.Button(label="…")
         nest.set_tooltip_text("Add a group of rules (any or all of them)")
         rm = Gtk.Button(label="−")
         rec = {"type": "rule", "row": row, "field": field, "op": op, "v1": v1, "v2": v2, "unit": unit, "rating": rating,
-               "playlist": plist, "unit_label": unit_lab}
+               "playlist": plist, "unit_label": unit_lab, "media": mediacb}
 
         def kind():
             col = field.get_active_id()
@@ -708,6 +822,7 @@ class RuleGroup:
             v1.set_visible(k in ("text", "number", "date"))
             rating.set_visible(k == "rating")
             plist.set_visible(k == "playlist")
+            mediacb.set_visible(k == "media")
             v2.set_visible(o == "is in the range" and k in ("number",))
             unit.set_visible(k == "date" and o in ("is in the last", "is not in the last"))
             u = NUM_UNIT.get(field.get_active_id(), "") if k == "number" else \
@@ -721,9 +836,9 @@ class RuleGroup:
         add.connect("clicked", lambda *_: self.add_rule(None, rec))
         nest.connect("clicked", lambda *_: self.add_group(None, rec))
         rm.connect("clicked", lambda *_: self.remove(rec))
-        for w in (field, op, v1, unit_lab, rating, plist, v2, unit_lab2, unit):
+        for w in (field, op, v1, unit_lab, rating, plist, mediacb, v2, unit_lab2, unit):
             row.pack_start(w, False, False, 0)
-        for w in (v1, unit_lab, rating, plist, v2, unit_lab2, unit):
+        for w in (v1, unit_lab, rating, plist, mediacb, v2, unit_lab2, unit):
             w.set_no_show_all(True)         # shown only when the field and operator call for them
         row.pack_end(rm, False, False, 0)
         row.pack_end(nest, False, False, 0)
@@ -738,6 +853,9 @@ class RuleGroup:
         elif k == "playlist":
             if not (len(r) > 2 and plist.set_active_id(str(r[2]))):
                 plist.set_active(0)
+        elif k == "media":
+            if not (len(r) > 2 and mediacb.set_active_id(str(r[2]))):
+                mediacb.set_active(0)
         elif len(r) > 2:
             v1.set_text("" if r[2] is None else (time.strftime("%Y-%m-%d", time.localtime(r[2]))
                                                   if k == "date" and r[1] in ("is after", "is before") else
@@ -769,7 +887,9 @@ class RuleGroup:
                 out.append([col, o, int(rec["playlist"].get_active_id() or 0)])
                 continue
             k = library.FIELD[col][1]
-            if k == "text":
+            if k == "media":
+                out.append([col, o, rec["media"].get_active_id() or "song"])
+            elif k == "text":
                 out.append([col, o, rec["v1"].get_text()])
             elif k == "number":
                 label = library.FIELD[col][0]
@@ -963,6 +1083,27 @@ class OptionsDialog(Dialog):
         row.pack_start(a, False, False, 0)
         row.pack_start(rm, False, False, 0)
         g.pack_start(row, False, False, 0)
+        # video folders (C12-02): Movies, TV Shows and Music Videos come from these and only these
+        g.pack_start(lab("Video folders (movies, TV shows and music videos come from these):", 0), False, False, 0)
+        self.vfolders = Gtk.ListStore(str)
+        for f in s.get("video_folders") or []:
+            self.vfolders.append([f])
+        vv = Gtk.TreeView(model=self.vfolders)
+        vv.set_headers_visible(False)
+        vv.append_column(Gtk.TreeViewColumn("", Gtk.CellRendererText(), text=0))
+        self.vfolder_view = vv
+        vsw = Gtk.ScrolledWindow()
+        vsw.set_size_request(-1, 70)
+        vsw.add(vv)
+        g.pack_start(vsw, False, False, 0)
+        vrow = Gtk.Box(spacing=6)
+        va = Gtk.Button(label="Add…")
+        va.connect("clicked", lambda *_: self.add_vfolder())
+        vrm = Gtk.Button(label="Remove")
+        vrm.connect("clicked", lambda *_: self.remove_vfolder())
+        vrow.pack_start(va, False, False, 0)
+        vrow.pack_start(vrm, False, False, 0)
+        g.pack_start(vrow, False, False, 0)
         gr = grid()
         gr.attach(lab("When you insert a CD:"), 0, 0, 1, 1)
         self.cd_after = Gtk.ComboBoxText()
@@ -1068,6 +1209,16 @@ class OptionsDialog(Dialog):
         if it:
             model.remove(it)
 
+    def add_vfolder(self):
+        f = choose_folder(self, "Add Video Folder")
+        if f:
+            self.vfolders.append([f])
+
+    def remove_vfolder(self):
+        model, it = self.vfolder_view.get_selection().get_selected()
+        if it:
+            model.remove(it)
+
     def _media(self):
         f = choose_folder(self, "Media Folder")
         if f:
@@ -1088,6 +1239,20 @@ class OptionsDialog(Dialog):
                 win.lib.remove(ids)
         for f in new:
             win.lib.add_folder(f)
+        vold = set(s.get("video_folders") or [])
+        vnew = [r[0] for r in self.vfolders]
+        s["video_folders"] = vnew
+        for f in vold - set(vnew):
+            win.lib.remove_video_folder(f)
+            ids = win.lib.videos_only_in(f, vnew)
+            if ids and choose(win, "Remove the videos in “%s” from your library?" % os.path.basename(f.rstrip("/")),
+                              "%d videos are in that folder. Their files stay where they are." % len(ids),
+                              [("Keep Them", False), ("Remove from Library", True)]):
+                win.lib.remove(ids)
+        for f in vnew:
+            win.lib.add_video_folder(f)
+        if set(vnew) - vold:
+            GLib.idle_add(lambda: (win.rescan(), False)[1])
         s["cd_after_import"] = self.cd_after.get_active_id()
         s["import_format"] = self.fmt.get_active_id()
         s["import_kbps"] = int(self.kbps.get_active_id() or 256)

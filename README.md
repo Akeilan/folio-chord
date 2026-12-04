@@ -1,12 +1,16 @@
 # Folio Chord
 
 A music player in the manner of the classic iTunes, for Zorin OS and Ubuntu: your music library,
-internet radio and podcasts. Part of Folio Studio.
+your movies, TV shows and music videos, internet radio and podcasts. Part of Folio Studio.
 
 - **Library**: watches your music folders (MP3, AAC/M4A, Apple Lossless, FLAC, Ogg Vorbis, Opus,
   WAV, AIFF, WMA, WavPack, MP2 and Matroska audio), following songs that are renamed
   or moved and linked folders. The column browser (Genres, Artists, Albums), list, album list and grid views, search,
   ratings, play counts, Get Info (tags and artwork written into the files).
+- **Video**: Movies, TV Shows and Music Videos in the sidebar, from the video folders you add (MP4,
+  M4V, MOV, MKV, WebM, AVI and more). Shows by season and episode, posters, Get Info for the kind,
+  show, season, episode and description. Videos play in the window or full screen, with subtitles
+  and a choice of sound track, and carry on where you left off.
 - **Playlists**: playlists and folders, Smart Playlists with rules, limits and live updating
   (iTunes' own six to start with), M3U import and export.
 - **Playback**: gapless, crossfade, Sound Check (ReplayGain), the 10-band equalizer with iTunes'
@@ -28,6 +32,27 @@ internet radio and podcasts. Part of Folio Studio.
 
 The Store, sign-in, Match and device sync aren't part of it; their menu items say so. Nothing is
 sent anywhere except the requests to the directories above when you use them.
+
+## What's new in 0.6
+
+Video, as iTunes had it:
+
+- **Movies, TV Shows and Music Videos** under Library. **File > Add Video Folder** brings in the
+  videos of a folder you choose, and Chord watches it from then on. Music stays songs only, and
+  videos in a music folder stay out, as before.
+- A video's kind, show, season and episode come from its iTunes tags, else its name and folders:
+  `Show S02E05 Title.mp4`, `Show/Season 3/07 Title.mkv`, `Film (2019).mkv`, a `Music Videos` folder.
+- Posters (the cover, or a frame from the video), or the list; TV Shows one poster for each show,
+  with the browser by show and season.
+- **Playing**: in the Chord window, with its own bar that steps aside while you watch. Double-click
+  or press F for full screen, Esc to come back; Library goes back to your music while it plays on.
+  In Chordamp the picture gets a window of its own.
+- **Subtitles** from a `.srt` (or `.ass`, `.vtt`, `.sub`) beside the file or inside it, and a choice of sound
+  track, on the video bar or under Controls.
+- **Get Info** for videos: Media Kind, Show, Season, Episode, Description and artwork, written into
+  MP4, M4V and MOV files and kept by the library for other kinds.
+- A movie or an episode carries on where you left it. Smart Playlists stay music unless a rule asks
+  for a Media Kind; Home Sharing shares music only; a video plays here even with a speaker chosen.
 
 ## What's new in 0.5
 

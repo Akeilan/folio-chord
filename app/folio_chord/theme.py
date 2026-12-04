@@ -36,6 +36,8 @@ DARK = dict(
 FONT = '"Lucida Grande", "Segoe UI", "Noto Sans", "Open Sans", "Ubuntu", sans-serif'
 
 CSS = """
+.chord-video, .chord-video > * { background-color: #000; }
+.chord-video-bar { background-color: rgba(20, 20, 20, 0.82); border-radius: 8px; padding: 4px 8px; color: #eee; }
 .chord-own, .chord-own.background, .chord-dialog, .chord-dialog.background, .chord-dialog .dialog-vbox,
 .chord-dialog notebook stack, .chord-dialog viewport, .chord-dialog box.chord-page {
   background-color: %(bg)s; background-image: none; color: %(fg)s; }
@@ -45,6 +47,8 @@ CSS = """
 .chord-own .dim-label, .chord-dialog .dim-label, .chord-dim { color: %(dim)s; }
 .chord-own label:disabled, .chord-dialog label:disabled { color: %(dim)s; }
 .chord-own separator, .chord-dialog separator { background-color: %(line)s; }
+.chord-own .chord-video-bar label, .chord-video-bar label, .chord-own .chord-video-bar button label { color: #eee; }
+.chord-video-bar button { color: #eee; }
 
 /* menu bar and menus */
 menubar.chord-menubar { background-color: %(top1)s; background-image: none; border-bottom: 1px solid %(line)s;

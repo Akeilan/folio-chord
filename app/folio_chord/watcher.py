@@ -5,7 +5,7 @@ import os
 
 from gi.repository import Gio, GLib
 
-from . import tags
+from . import tags, video
 
 
 class Watcher:
@@ -77,11 +77,15 @@ class Watcher:
         for p in sorted(pending):
             if os.path.isdir(p):
                 self.watch([p])
-                from .library import walk_audio
+                from .library import walk_audio, walk_videos
                 for f in walk_audio(p):
                     if self.lib.add_file(f, commit=False):
                         changed = True
-            elif tags.is_audio(p) and os.path.exists(p):
+                if self.lib.in_video_folder(p.rstrip("/") + "/") or p in self.lib.video_folders():
+                    for f in walk_videos(p):
+                        if self.lib.add_file(f, commit=False, as_video=True):
+                            changed = True
+            elif (tags.is_audio(p) or (video.is_video(p) and self.lib.in_video_folder(p))) and os.path.exists(p):
                 if self.lib.add_file(p, commit=False):
                     changed = True
         for p in gone:

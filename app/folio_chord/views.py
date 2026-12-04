@@ -14,14 +14,32 @@ COLS = [
     ("year", "Year", 10, 48, 14), ("album_artist", "Album Artist", 15, 140, 15), ("composer", "Composer", 16, 130, 16),
     ("kind", "Kind", 17, 120, 17), ("bitrate", "Bit Rate", 18, 70, 20), ("date_added", "Date Added", 21, 120, 22),
     ("last_played", "Last Played", 23, 120, 24), ("comments", "Comments", 25, 150, 25),
+    # videos (C12-03)
+    ("show", "Show", 28, 150, 28), ("season", "Season", 29, 58, 30), ("episode", "Episode", 31, 62, 32),
+    ("media", "Media Kind", 33, 100, 33), ("description", "Description", 34, 260, 34),
 ]
+# the columns each video section starts with (C12-03)
+VIDEO_COLUMNS = {
+    "movies": ["title", "duration", "year", "genre", "rating", "play_count", "media", "last_played"],
+    "tv": ["show", "season", "episode", "title", "duration", "rating", "play_count", "last_played"],
+    "musicvideos": ["title", "artist", "album", "duration", "genre", "year", "rating", "play_count"],
+}
 COL = {c[0]: c for c in COLS}
 #        0 id, 1 checked, 2 num, 3 title, 4 time, 5 artist, 6 album, 7 genre, 8 stars, 9 plays, 10 year,
 #        11 duration(f), 12 rating(i), 13 plays(i), 14 year(i), 15 album artist, 16 composer, 17 kind, 18 bitrate,
 #        19 track(i), 20 bitrate(i), 21 date added, 22 added(f), 23 last played, 24 last(f), 25 comments, 26 order(i),
-#        27 playing(bool)
+#        27 playing(bool), 28 show, 29 season, 30 season(i), 31 episode, 32 episode(i), 33 media kind,
+#        34 description
 TYPES = [int, bool, str, str, str, str, str, str, str, str, str, float, int, int, int, str, str, str, str, int, int,
-         str, float, str, float, str, int, bool]
+         str, float, str, float, str, int, bool, str, str, int, str, int, str, str]
+MEDIA_NAMES = {"song": "Music", "movie": "Movie", "tv": "TV Show", "musicvideo": "Music Video", "home": "Home Video"}
+
+
+def _get(r, k, default=None):
+    try:
+        return r[k]
+    except (KeyError, IndexError):
+        return default
 
 
 def fmt_time(secs):
@@ -109,7 +127,7 @@ class SongList(Gtk.ScrolledWindow):
             else:
                 r = Gtk.CellRendererText()
                 r.set_property("ellipsize", Pango.EllipsizeMode.END)
-                if key in ("duration", "play_count", "track_no", "bitrate", "year"):
+                if key in ("duration", "play_count", "track_no", "bitrate", "year", "season", "episode"):
                     r.set_property("xalign", 1.0)
                 col = Gtk.TreeViewColumn(title, r, text=idx)
                 col.set_resizable(True)
@@ -185,7 +203,10 @@ class SongList(Gtk.ScrolledWindow):
                 float(dur or 0), int(rating or 0), int(plays or 0), int(year or 0),
                 r["album_artist"] or "", r["composer"] or "", r["kind"] or "", "%d kbps" % br if br else "",
                 int(tn or 0), int(br or 0), fmt_date(added) if "date_added" in show else "", float(added or 0),
-                fmt_date(last) if "last_played" in show else "", float(last or 0), r["comments"] or "", i, r["id"] == playing_id]
+                fmt_date(last) if "last_played" in show else "", float(last or 0), r["comments"] or "", i, r["id"] == playing_id,
+                _get(r, "show") or "", str(_get(r, "season") or "") if _get(r, "season") else "", int(_get(r, "season") or 0),
+                str(_get(r, "episode") or "") if _get(r, "episode") else "", int(_get(r, "episode") or 0),
+                MEDIA_NAMES.get(_get(r, "media") or "song", ""), (_get(r, "description") or "").replace("\n", " ")]
 
     def refresh_row(self, tid):
         new = self.lib.track(tid)
@@ -354,6 +375,9 @@ class ColumnBrowser(Gtk.Box):
     """Genres | Artists | Albums above the song list. Signal: changed()."""
     __gsignals__ = {"changed": (GObject.SignalFlags.RUN_FIRST, None, ())}
     KEYS = [("genre", "Genres"), ("artist", "Artists"), ("album", "Albums")]
+    # what the columns are in each part of the library (C12-03)
+    SECTION_KEYS = {"movies": [("genre", "Genres")], "tv": [("show", "Shows"), ("season", "Seasons")],
+                    "musicvideos": [("genre", "Genres"), ("artist", "Artists")]}
 
     def __init__(self, win):
         super().__init__(spacing=0)
@@ -364,6 +388,26 @@ class ColumnBrowser(Gtk.Box):
         self.choice = {"genre": None, "artist": None, "album": None}
         self.rows = []
         self._busy = False
+        self.section = "music"
+        self._build()
+
+    def set_section(self, section):
+        """The columns for a part of the library: Genres, Artists, Albums for music; Shows and
+        Seasons for TV shows; and so on."""
+        keys = self.SECTION_KEYS.get(section, ColumnBrowser.KEYS)
+        if keys == self.KEYS and section == self.section:
+            return
+        self.section = section
+        self.KEYS = keys
+        for c in list(self.get_children()):
+            self.remove(c)
+            c.destroy()
+        self.lists = {}
+        self.choice = {k: None for k, _t in keys}
+        self._build()
+        self.show_all()
+
+    def _build(self):
         for key, title in self.KEYS:
             store = Gtk.ListStore(str, str, bool)      # shown, value, the All row
             v = Gtk.TreeView(model=store)
@@ -383,22 +427,27 @@ class ColumnBrowser(Gtk.Box):
     def _value(self, r, key):
         if key == "artist":
             return r["album_artist"] or r["artist"] or ""
-        return r[key] or ""
+        if key == "season":
+            n = _get(r, "season") or 0
+            return "Season %d" % n if n else ""
+        return _get(r, key) or ""
 
     def set_rows(self, rows):
         self.rows = rows
         self._fill()
 
-    def _fill(self, start="genre"):
+    def _fill(self, start=None):
         self._busy = True
         rows = self.rows
         order = [k for k, _t in self.KEYS]
+        if start not in order:
+            start = order[0]
         for key in order:
             v, store = self.lists[key]
             if order.index(key) >= order.index(start):
                 vals = sorted({self._value(r, key) for r in rows}, key=lambda s: s.lower())
                 store.clear()
-                name = {"genre": "Genres", "artist": "Artists", "album": "Albums"}[key]
+                name = dict(self.KEYS)[key]
                 store.append(["All (%d %s)" % (len(vals), name if len(vals) != 1 else name[:-1]), "", True])
                 for x in vals:
                     store.append([x or "Unknown " + name[:-1], x, False])
@@ -436,7 +485,7 @@ class ColumnBrowser(Gtk.Box):
         return rows
 
     def reset(self):
-        self.choice = {"genre": None, "artist": None, "album": None}
+        self.choice = {k: None for k, _t in self.KEYS}
 
 
 class AlbumGrid(Gtk.ScrolledWindow):
@@ -496,6 +545,117 @@ class AlbumGrid(Gtk.ScrolledWindow):
         for p in self.view.get_selected_items():
             out += self.store[p][2]
         return out
+
+    def select_ids(self, ids):
+        """Select the posters holding these videos."""
+        ids = set(ids)
+        self.view.unselect_all()
+        for row in self.store:
+            if any(r["id"] in ids for r in row[2]):
+                self.view.select_path(row.path)
+                self.view.scroll_to_path(row.path, False, 0, 0)
+
+    def _press(self, v, ev):
+        if ev.button == 3:
+            p = v.get_path_at_pos(int(ev.x), int(ev.y))
+            if p is not None and not v.path_is_selected(p):
+                v.unselect_all()
+                v.select_path(p)
+            self.emit("context", ev)
+            return True
+        return False
+
+
+class VideoGrid(Gtk.ScrolledWindow):
+    """Movies and music videos as posters, one each; TV shows one poster a show (C12-03). Posters
+    are the video's own cover, else a frame from it, made in the background. Signals:
+    play(rows), open(rows) for a show's episodes, context(event)."""
+    __gsignals__ = {"play": (GObject.SignalFlags.RUN_FIRST, None, (object,)),
+                    "open": (GObject.SignalFlags.RUN_FIRST, None, (object,)),
+                    "context": (GObject.SignalFlags.RUN_FIRST, None, (object,))}
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.store = Gtk.ListStore(GdkPixbuf.Pixbuf, str, object)
+        self.view = Gtk.IconView(model=self.store)
+        self.view.set_pixbuf_column(0)
+        self.view.set_markup_column(1)
+        self.view.set_item_width(170)
+        self.view.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
+        self.view.connect("item-activated", self._activated)
+        self.view.connect("button-press-event", self._press)
+        self.add(self.view)
+        self.section = "movies"
+        self.tiles = []
+
+    def set_rows(self, rows, section="movies"):
+        self.section = section
+        if section == "tv":
+            groups = {}
+            for r in rows:
+                groups.setdefault((_get(r, "show") or r["album"] or "").lower(), []).append(r)
+            self.tiles = [groups[k] for k in sorted(groups)]
+        else:
+            self.tiles = [[r] for r in rows]
+        self.view.set_model(None)
+        self.store.clear()
+        ph = art.placeholder(150, self.win.dark)
+        for g in self.tiles:
+            r = g[0]
+            if section == "tv":
+                a = GLib.markup_escape_text(_get(r, "show") or r["album"] or "Unknown Show")
+                n = len(g)
+                b = "%d episode%s" % (n, "" if n == 1 else "s")
+            else:
+                a = GLib.markup_escape_text(r["title"] or "")
+                b = GLib.markup_escape_text(r["artist"] or "" if section == "musicvideos" else
+                                            str(r["year"]) if r["year"] else fmt_time(r["duration"]))
+            self.store.insert_with_valuesv(-1, [0, 1, 2], [ph, "<b>%s</b>\n<small>%s</small>" % (a, b), g])
+        self.view.set_model(self.store)
+        self._gen = getattr(self, "_gen", 0) + 1
+        gen, store = self._gen, self.store
+        paths = [(i, g[0]["path"]) for i, g in enumerate(self.tiles)]
+
+        def work():
+            from . import video
+            out = []
+            for i, p in paths:
+                if gen != self._gen:
+                    return out
+                try:
+                    pb = video.poster(p, 150)
+                except Exception:       # noqa: BLE001
+                    pb = None
+                if pb is not None:
+                    GLib.idle_add(self._set_poster, gen, store, i, pb)
+            return out
+        import threading
+        threading.Thread(target=work, daemon=True).start()
+
+    def _set_poster(self, gen, store, i, pb):
+        if gen == self._gen and i < len(store):
+            store[i][0] = pb
+        return False
+
+    def _activated(self, v, p):
+        g = self.store[p][2]
+        self.emit("open" if self.section == "tv" else "play", g)
+
+    def selected_rows(self):
+        out = []
+        for p in self.view.get_selected_items():
+            out += self.store[p][2]
+        return out
+
+    def select_ids(self, ids):
+        """Select the posters holding these videos."""
+        ids = set(ids)
+        self.view.unselect_all()
+        for row in self.store:
+            if any(r["id"] in ids for r in row[2]):
+                self.view.select_path(row.path)
+                self.view.scroll_to_path(row.path, False, 0, 0)
 
     def _press(self, v, ev):
         if ev.button == 3:

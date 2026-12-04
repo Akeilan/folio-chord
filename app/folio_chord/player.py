@@ -7,6 +7,12 @@ for the visualizer.
                                     "track" (item), "tags" ({"title", "artist", ...} from a stream),
                                     "eos" (item), "error" (message), "spectrum" ([dB per band])
   e.play(item, next_item_fn)        item = {"uri", "gain_db", "start", "stop", ...}
+
+Videos (C12-04): an item with "video" plays with its picture, in a picture sink made the first time
+one is needed; the "video" event hands its widget (or None when a song follows) to the window
+before playback starts, so it is placed there rather than in a window of its own. Subtitles (the
+file's own, or a .srt/.ass/.vtt beside it) and the sound track can be chosen. Videos are never
+crossfaded or joined gaplessly: the next item starts when one ends.
 """
 import math
 import os
@@ -45,6 +51,28 @@ PRESETS = {
     "Treble Reducer": (0, [0, 0, 0, 0, 0, -1.3, -2.5, -3.5, -4.3, -5.5]),
     "Vocal Booster": (0, [-1.5, -3, -3, 1.5, 3.5, 3.5, 3, 1.5, 0, -1.5]),
 }
+
+
+SUB_EXTS = (".srt", ".ass", ".ssa", ".vtt", ".sub")
+FLAG_VIDEO, FLAG_AUDIO, FLAG_TEXT = 0x1, 0x2, 0x4
+
+
+def subtitle_file(path):
+    """A subtitle file beside a video, named like it (Film.srt, Film.en.srt), or None."""
+    if not path:
+        return None
+    base = os.path.splitext(path)[0]
+    folder = os.path.dirname(path) or "."
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return None
+    stem = os.path.basename(base)
+    for n in names:
+        low = n.lower()
+        if low.endswith(SUB_EXTS) and (os.path.splitext(n)[0] == stem or n.startswith(stem + ".")):
+            return os.path.join(folder, n)
+    return None
 
 
 def uri_of(path_or_uri):
@@ -160,6 +188,19 @@ class _Pipe:
 
     def set_item(self, item):
         self.item = item
+        video = bool(item.get("video"))
+        if video:
+            sink = self.engine.picture_sink()
+            if sink is not None and self.pb.get_property("video-sink") is not sink:
+                self.pb.set_property("video-sink", sink)
+        flags = self.pb.get_property("flags") & ~(FLAG_VIDEO | FLAG_TEXT)
+        if video:
+            # subtitles are always taken in, or a file beside the film never is: GStreamer won't add
+            # it later. Turning them off hides them (Engine.show_text).
+            flags |= FLAG_VIDEO | FLAG_TEXT
+        self.pb.set_property("flags", flags)
+        sub = subtitle_file(item.get("path")) if video else None
+        self.pb.set_property("suburi", uri_of(sub) if sub else None)
         self.pb.set_property("uri", item["uri"])
 
     def _source_setup(self, pb, src):
@@ -177,7 +218,12 @@ class _Pipe:
         e = self.engine
         if e.crossfade > 0 and not (self.item or {}).get("stream"):
             return
+        if (self.item or {}).get("video"):
+            return              # a video ends, then the next item starts (C12-04)
         nxt = e.next_fn() if e.next_fn else None
+        if nxt and nxt.get("video"):
+            e.after_eos = nxt   # set up afresh, with its picture, when this song ends
+            return
         if nxt:
             self.pending = nxt
             pb.set_property("uri", nxt["uri"])
@@ -211,7 +257,95 @@ class Engine:
         self.cast_pos = 0.0
         self.cast_dur = 0.0
         self._cast_tick_id = None
+        self.picture = None         # the picture sink, made the first time a video plays (C12-04)
+        self.video_widget = None
+        self.showing_video = False
+        self.subtitles_on = True
+        self.after_eos = None       # the next item, when it is a video and couldn't be joined on
         GLib.timeout_add(100, self._tick)
+
+    # ---------------------------------------------------------------- video (C12-04)
+    def picture_sink(self):
+        """The sink pictures go to: gtksink, whose widget the window shows (FOLIO_CHORD_VIDEOSINK
+        can name another, fakesink for the tests)."""
+        if self.picture is None:
+            name = os.environ.get("FOLIO_CHORD_VIDEOSINK", "gtksink")
+            try:
+                sink = Gst.parse_bin_from_description(name, True) if " " in name else Gst.ElementFactory.make(name)
+            except GLib.Error:
+                sink = None
+            if sink is None and name != "fakesink":
+                sink = Gst.ElementFactory.make("fakesink")
+            if sink is not None and sink.find_property("widget") is not None:
+                self.video_widget = sink.get_property("widget")
+            self.picture = sink
+        return self.picture
+
+    def _show_video(self, item):
+        """Tell the window whether a picture is coming, before the pipeline starts."""
+        want = bool((item or {}).get("video"))
+        if want:
+            self.picture_sink()
+        if want != self.showing_video or want:
+            self.showing_video = want
+            self._emit("video", self.video_widget if want else None)
+
+    def text_tracks(self):
+        """The subtitles a video has: [(index, name)], the file beside it among them."""
+        pb = self.cur.pb
+        out = []
+        for i in range(pb.get_property("n-text")):
+            tl = pb.emit("get-text-tags", i)
+            name = None
+            if tl is not None:
+                ok, lang = tl.get_string(Gst.TAG_LANGUAGE_NAME)
+                if not ok:
+                    ok, lang = tl.get_string(Gst.TAG_LANGUAGE_CODE)
+                name = lang if ok else None
+            out.append((i, name or "Subtitles %d" % (i + 1)))
+        return out
+
+    def audio_tracks(self):
+        pb = self.cur.pb
+        out = []
+        for i in range(pb.get_property("n-audio")):
+            tl = pb.emit("get-audio-tags", i)
+            name = None
+            if tl is not None:
+                ok, lang = tl.get_string(Gst.TAG_LANGUAGE_NAME)
+                if not ok:
+                    ok, lang = tl.get_string(Gst.TAG_LANGUAGE_CODE)
+                name = lang if ok else None
+            out.append((i, name or "Sound %d" % (i + 1)))
+        return out
+
+    def current_text(self):
+        pb = self.cur.pb
+        if not self.subtitles_on or pb.get_property("n-text") < 1:
+            return -1
+        return max(0, pb.get_property("current-text"))
+
+    def set_text(self, index):
+        """Show subtitles index (-1: none)."""
+        pb = self.cur.pb
+        self.subtitles_on = index >= 0
+        if index >= 0:
+            pb.set_property("current-text", index)
+        self.show_text()
+
+    def show_text(self):
+        """Subtitles shown or hidden, as chosen (they stay in the pipeline either way)."""
+        it = self.cur.pb.iterate_recurse()
+        while True:
+            r, el = it.next()
+            if r != Gst.IteratorResult.OK:
+                break
+            f = el.get_factory()
+            if f is not None and f.get_name() in ("subtitleoverlay", "textoverlay"):
+                el.set_property("silent", not self.subtitles_on)
+
+    def set_audio_track(self, index):
+        self.cur.pb.set_property("current-audio", index)
 
     # ---------------------------------------------------------------- output (C3-24)
     def make_sink(self):
@@ -303,10 +437,13 @@ class Engine:
                     self._emit("dropped", old)          # a live stream ended: the app reconnects (C8-29)
                     self._emit("state", "stopped")
                     return
-                nxt = self.next_fn() if self.next_fn else None
+                nxt, self.after_eos = self.after_eos, None
+                if nxt is None:
+                    nxt = self.next_fn() if self.next_fn else None
                 if nxt:
                     self.play(nxt)
                 else:
+                    self._show_video(None)
                     self._emit("state", "stopped")
                     self._emit("ended")
             else:
@@ -361,6 +498,8 @@ class Engine:
                 self.state = st
                 self._emit("state", st)
             if new == Gst.State.PAUSED and old == Gst.State.READY:
+                if (pipe.item or {}).get("video"):
+                    self.show_text()
                 self._start_at(pipe)
                 if (pipe.item or {}).get("_paused") and self.state == "loading":
                     pipe.item["_paused"] = False
@@ -382,14 +521,20 @@ class Engine:
     def play(self, item, next_fn=None):
         if next_fn is not None:
             self.next_fn = next_fn
-        if self.speaker is not None:
+        self.after_eos = None
+        if self.speaker is not None and not item.get("video"):
             return self._cast_play(item)
+        if self.speaker is not None:
+            # a speaker takes sound only: a video plays here, picture and sound (C12-04)
+            self.speaker.stop()
+            self._emit("note", "Videos play on this computer, not on %s." % self.speaker.name)
         self._cancel_fade()
         for p in (self.a, self.b):
             p.pb.set_state(Gst.State.NULL)
             p.pending = None
             p.fade = 1.0
         self.cur = self.a
+        self._show_video(item)
         self.cur.set_item(item)
         self._apply_gain(self.cur)
         self._apply_eq()
@@ -528,7 +673,9 @@ class Engine:
         for p in (self.a, self.b):
             p.pb.set_state(Gst.State.NULL)
             p.pending = None
+        self.after_eos = None
         self.state = "stopped"
+        self._show_video(None)
         self._emit("state", "stopped")
 
     @property
@@ -670,9 +817,12 @@ class Engine:
                     self._emit("state", "stopped")
                     self._emit("ended")
                 return True
-            if self.crossfade > 0 and dur > self.crossfade * 2 and pos >= dur - self.crossfade and not self._fading:
+            if self.crossfade > 0 and dur > self.crossfade * 2 and pos >= dur - self.crossfade and not self._fading \
+                    and not it.get("video") and self.after_eos is None:
                 nxt = self.next_fn() if self.next_fn else None
-                if nxt:
+                if nxt and nxt.get("video"):
+                    self.after_eos = nxt        # no fading into a video: it starts when the song ends
+                elif nxt:
                     self._begin_fade(nxt)
         if self._fading:
             old, new, t0 = self._fading

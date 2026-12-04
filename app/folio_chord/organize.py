@@ -62,7 +62,8 @@ def plan(lib, roots):
     roots = [os.path.abspath(r) for r in roots if r]
     taken = {}
     moves = []
-    rows = lib.q("select * from tracks where not missing order by album_artist, album, disc_no, track_no, id")
+    # the music folder's songs only: videos stay where they are (C12-02)
+    rows = lib.q("select * from tracks where not missing and media='song' order by album_artist, album, disc_no, track_no, id")
     # files already in place keep their names
     want = {}
     for r in rows:

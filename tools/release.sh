@@ -8,8 +8,8 @@ XD=${XD:-95}
 V=$(sed -n 's/^Version: //p' $R/packaging/DEBIAN/control)
 /home/claude/mounts.sh >/dev/null 2>&1
 pgrep -x Xvfb -a | grep -q ":$XD " || { rm -f /tmp/.X$XD-lock /tmp/.X11-unix/X$XD; setsid -f Xvfb :$XD -screen 0 1600x1000x24 -nolisten tcp </dev/null >/dev/null 2>&1; sleep 1; }
-UI=${UI_TESTS:-ui_library.py ui_play.py ui_net.py ui_cd.py ui_more.py ui_shared.py ui_cast.py ui_classic.py ui_backlog8.py ui_backlog11.py}
-ENGINE="test_engine.py test_net.py test_more.py test_sharing.py test_cast.py test_backlog8.py test_backlog11.py"
+UI=${UI_TESTS:-ui_library.py ui_play.py ui_net.py ui_cd.py ui_more.py ui_shared.py ui_cast.py ui_classic.py ui_backlog8.py ui_backlog11.py ui_video.py}
+ENGINE="test_engine.py test_net.py test_more.py test_sharing.py test_cast.py test_backlog8.py test_backlog11.py test_video.py"
 # C8-39: a suite that dies or never finishes prints nothing; say so instead of passing in silence
 judge() {  # name: reads the suite's output on stdin
   out=$(cat); echo "$out" | grep -E '^FAIL|UI all|UI FAILS|Traceback|WALK|checks, |all passed'
@@ -55,5 +55,5 @@ for m in ${MACHINES:-/srv/jammy /srv/nolo /srv/noble}; do
 done
 echo "== Wayland (Weston) on 24.04"
 cp /home/claude/folio-suite/tests/wl.sh /srv/noble/tmp/wl.sh
-chroot /srv/noble bash -c "cd /tmp/chordtests; DISPLAY=:$XD UI_TIMEOUT=900 /tmp/wl.sh sh -c 'sh run_installed.sh /tmp/chordtests/ui_play.py; sh run_installed.sh /tmp/chordtests/ui_shared.py; sh run_installed.sh /tmp/chordtests/ui_classic.py; sh run_installed.sh /tmp/chordtests/ui_backlog8.py; sh run_installed.sh /tmp/chordtests/ui_backlog11.py; sh theme_run.sh run_installed.sh' 2>&1 | grep -E '^-- |^FAIL|UI all|UI FAILS|Traceback'"
+chroot /srv/noble bash -c "cd /tmp/chordtests; DISPLAY=:$XD UI_TIMEOUT=900 /tmp/wl.sh sh -c 'sh run_installed.sh /tmp/chordtests/ui_play.py; sh run_installed.sh /tmp/chordtests/ui_shared.py; sh run_installed.sh /tmp/chordtests/ui_classic.py; sh run_installed.sh /tmp/chordtests/ui_backlog8.py; sh run_installed.sh /tmp/chordtests/ui_backlog11.py; sh run_installed.sh /tmp/chordtests/ui_video.py; sh theme_run.sh run_installed.sh' 2>&1 | grep -E '^-- |^FAIL|UI all|UI FAILS|Traceback'"
 exit 0

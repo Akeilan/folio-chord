@@ -261,6 +261,7 @@ class Window(Gtk.ApplicationWindow):
         self.radioview = RadioView(self)
         self.content.add_named(self.radioview, "radio")
         self._cd_page()
+        self._video_page()
         box.pack_start(self._bottombar(), False, False, 0)
         self.connect("key-press-event", self._key)
         # songs, folders and playlists dropped from the file manager anywhere on the window (C8-26)
@@ -290,7 +291,7 @@ class Window(Gtk.ApplicationWindow):
         from . import watcher
         self.watcher = watcher.Watcher(self.lib, on_change=lambda: None)
         if not os.environ.get("FOLIO_CHORD_NO_SCAN"):
-            GLib.timeout_add(1500, lambda: (self.watcher.watch(self.music_roots()), False)[1])
+            GLib.timeout_add(1500, lambda: (self.watcher.watch(self.music_roots() + self.video_roots()), False)[1])
         if self.settings.get("resume", True) and not os.environ.get("FOLIO_CHORD_NO_RESUME"):
             GLib.idle_add(lambda: (self.app.playback.restore_session(), False)[1])
         if self.settings.get("look") == "classic":
@@ -334,6 +335,7 @@ class Window(Gtk.ApplicationWindow):
                 None,
                 ("Add File to Library…", "add-file", "<Control>o"),
                 ("Add Folder to Library…", "add-folder", "<Shift><Control>o"),
+                ("Add Video Folder…", "add-video-folder", None),
                 ("Check Music Folders Again", "rescan", None),
                 None,
                 ("sub", "Library", [("Import Playlist…", "import-playlist", None),
@@ -385,6 +387,7 @@ class Window(Gtk.ApplicationWindow):
                 ("Show Visualizer", "visualizer", "<Control>t"),
                 ("Switch to Mini Player", "mini-player", "<Shift><Control>m"),
                 ("Full Screen", "fullscreen", "<Control><Shift>f"),
+                ("Show Video", "show-video", "<Control><Shift>v"),
                 None,
                 ("sub", "Look", [("Standard", "look:standard", None), ("Chordamp", "look:classic", "<Control><Shift>w")])]),
             ("_Controls", [
@@ -400,6 +403,8 @@ class Window(Gtk.ApplicationWindow):
                 None,
                 ("Skip Back 15 Seconds", "skip:-15", "<Control><Shift>Left"),
                 ("Skip Forward 30 Seconds", "skip:30", "<Control><Shift>Right"),
+                ("sub", "Subtitles", [("Off", "subtitles:off", None), ("Next Subtitles", "subtitles:next", None)]),
+                ("Next Sound Track", "audio-track:next", None),
                 ("sub", "Playback Speed", [("%s×" % ("%g" % r), "speed:%g" % r, None) for r in (0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)]),
                 ("sub", "Sleep Timer", [("Off", "sleep:0", None), ("In 15 Minutes", "sleep:15", None),
                                         ("In 30 Minutes", "sleep:30", None), ("In 45 Minutes", "sleep:45", None),
@@ -610,6 +615,10 @@ class Window(Gtk.ApplicationWindow):
         s.clear()
         lib = s.append(None, ["", "LIBRARY", "header", 0, "", True, False])
         s.append(None, ["music", "Music", "music", 0, "", False, False])
+        # the videos, each kind in its own section (C12-02)
+        s.append(None, ["movies", "Movies", "movies", 0, "", False, False])
+        s.append(None, ["tv", "TV Shows", "tv", 0, "", False, False])
+        s.append(None, ["musicvideo", "Music Videos", "musicvideos", 0, "", False, False])
         unplayed = sum(p["unplayed"] for p in self.pods.shows())
         s.append(None, ["podcast", "Podcasts", "podcasts", 0, str(unplayed) if unplayed else "", False, False])
         s.append(None, ["radio", "Radio", "radio", 0, "", False, False])
@@ -672,7 +681,7 @@ class Window(Gtk.ApplicationWindow):
         if it is None or getattr(self, "_src_quiet", False):
             return
         r = model[it]
-        self.source = (r[2], r[3] if r[2] not in ("music", "podcasts", "radio", "cd") else None)
+        self.source = (r[2], r[3] if r[2] not in ("music", "podcasts", "radio", "cd") + ("movies", "tv", "musicvideos") else None)
         self.show_source()
 
     def show_source(self):
@@ -693,7 +702,9 @@ class Window(Gtk.ApplicationWindow):
         else:
             self.content.set_visible_child_name("songs")
             self.search.set_placeholder_text({"music": "Search Music", "shared": "Search Shared Library",
-                                              "sharedpl": "Search Playlist"}.get(kind, "Search Playlist"))
+                                              "sharedpl": "Search Playlist", "movies": "Search Movies",
+                                              "tv": "Search TV Shows", "musicvideos": "Search Music Videos"}.get(kind, "Search Playlist"))
+            self.section_layout(kind)
             self.load_songs()
         self.update_status()
 
@@ -1013,7 +1024,8 @@ class Window(Gtk.ApplicationWindow):
         self.banner.pack_start(self.banner_label, True, True, 0)
         self.banner_btn = Gtk.Button(label="Add Folder…")
         self.banner_btn.get_style_context().add_class("chord-button")
-        self.banner_btn.connect("clicked", lambda b: self.run({"Show All Items": "duplicates:off", "Check Again": "rescan"}.get(b.get_label(), "add-folder")))
+        self.banner_btn.connect("clicked", lambda b: self.run({"Show All Items": "duplicates:off", "Check Again": "rescan",
+                                                               "Add Video Folder…": "add-video-folder"}.get(b.get_label(), "add-folder")))
         self.banner.pack_end(self.banner_btn, False, False, 0)
         self.banner.set_no_show_all(True)
         box.pack_start(self.banner, False, False, 0)
@@ -1033,9 +1045,14 @@ class Window(Gtk.ApplicationWindow):
         self.grid = views.AlbumGrid(self)
         self.grid.connect("play", lambda w, rows: self.play_from_rows([r["id"] for r in rows], 0))
         self.grid.connect("context", lambda w, ev: self.song_menu(ev))
+        self.vgrid = views.VideoGrid(self)
+        self.vgrid.connect("play", lambda w, rows: self.play_from_rows([r["id"] for r in rows], 0))
+        self.vgrid.connect("open", lambda w, rows: self.open_show(rows))
+        self.vgrid.connect("context", lambda w, ev: self.song_menu(ev))
         self.songview.add_named(self.songs, "list")
         self.songview.add_named(self.albumlist, "albums")
         self.songview.add_named(self.grid, "grid")
+        self.songview.add_named(self.vgrid, "vgrid")
         # Cover Flow sits above the song list (C3-21)
         self.coverflow = views.CoverFlow(self)
         self.coverflow.connect("chosen", lambda w, rows: self.songs.select_ids([r["id"] for r in rows]))
@@ -1074,11 +1091,15 @@ class Window(Gtk.ApplicationWindow):
             return self.load_shared(kind, pid)
         if kind == "music":
             self.all_rows = self.lib.tracks()
+        elif kind in ("movies", "tv", "musicvideos"):
+            self.all_rows = self.lib.videos(kind)
         else:
             self.all_rows = self.lib.playlist_tracks(pid)
         self.browser.set_rows(self.all_rows)
         self.apply_search()
-        n = len(self.lib.q("select id from tracks where not missing limit 1"))
+        if kind in ("movies", "tv", "musicvideos"):
+            return self._video_banner(kind)
+        n = len(self.lib.q("select id from tracks where not missing and media='song' limit 1"))
         gone = self.missing_folders() if kind == "music" else []
         if gone:
             # a folder that isn't there (an unplugged drive) isn't an empty library (C11-03)
@@ -1098,6 +1119,45 @@ class Window(Gtk.ApplicationWindow):
             self.banner.show_all()
         else:
             self.banner.hide()
+
+    def _video_banner(self, kind):
+        """An empty video section says where videos come from (C12-02)."""
+        if self.all_rows:
+            self.banner.hide()
+            return
+        name = {"movies": "movies", "tv": "TV shows", "musicvideos": "music videos"}[kind]
+        if not self.lib.video_folders():
+            self.banner_label.set_text("Your %s come from the video folders you add. Add the folder they are in." % name)
+        else:
+            self.banner_label.set_text("No %s were found in your video folders. A file named like “Show S01E02” is a TV "
+                                       "episode; Get Info changes what kind of video something is." % name)
+        self.banner_btn.set_label("Add Video Folder…")
+        self.banner.set_no_show_all(False)
+        self.banner.show_all()
+
+    # ---- the layout of each part of the library (C12-03)
+    def section_layout(self, kind):
+        """Columns, column browser and views for music or for a video section."""
+        section = kind if kind in ("movies", "tv", "musicvideos") else "music"
+        if section == getattr(self, "_layout", "music"):
+            return
+        self._layout = section
+        self.browser.set_section(section)
+        self.browser_box.show_all()
+        self.browser_box.set_visible(self.settings["browser"])
+        if section == "music":
+            self.songs.set_columns(self.settings["columns"])
+        else:
+            self.songs.set_columns((self.settings.get("video_columns") or {}).get(section) or views.VIDEO_COLUMNS[section])
+        for k in ("albums", "coverflow"):
+            self.viewbtns[k].set_sensitive(section == "music")
+        self.set_view(self.section_view())
+
+    def section_view(self):
+        sec = getattr(self, "_layout", "music")
+        if sec == "music":
+            return self.settings["view"]
+        return (self.settings.get("video_view") or {}).get(sec, "grid")
 
     def missing_folders(self):
         """[(folder, songs hidden)] for the library's folders that aren't there right now."""
@@ -1127,8 +1187,10 @@ class Window(Gtk.ApplicationWindow):
         if q:
             # accents and capitals in any language don't matter: "test" finds "Tëst" (C11-08)
             words = fold(q).split()
-            found = [r for r in found if all(any(w in fold(r[c] or "") for c in ("title", "artist", "album", "album_artist",
-                                                                                 "genre", "composer")) for w in words)]
+            cols = ("title", "artist", "album", "album_artist", "genre", "composer")
+            if kind in ("movies", "tv", "musicvideos"):
+                cols += ("show", "description")
+            found = [r for r in found if all(any(w in fold(r[c] or "") for c in cols) for w in words)]
         if self.browser_box.get_visible():
             # the Genres, Artists and Albums columns show only what the search found (C11-15)
             if getattr(self, "_browser_for", None) != (id(self.all_rows), q):
@@ -1139,7 +1201,9 @@ class Window(Gtk.ApplicationWindow):
         self.rows = rows
         p = self.current_playlist()
         self.songs.set_rows(rows, p["id"] if p and p["kind"] == "playlist" and not q else None)
-        if self.songview.get_visible_child_name() == "albums":
+        if self.songview.get_visible_child_name() == "vgrid":
+            self.vgrid.set_rows(rows, kind)
+        elif self.songview.get_visible_child_name() == "albums":
             self.albumlist.set_rows(rows)
         elif self.songview.get_visible_child_name() == "grid":
             self.grid.set_rows(rows)
@@ -1156,6 +1220,22 @@ class Window(Gtk.ApplicationWindow):
         self.update_status()
 
     def set_view(self, key):
+        sec = getattr(self, "_layout", "music")
+        if sec != "music":
+            # a video section shows a list or posters (C12-03)
+            key = "grid" if key == "grid" else "list"
+            v = dict(self.settings.get("video_view") or {})
+            v[sec] = key
+            self.settings["video_view"] = v
+            self.coverflow.set_visible(False)
+            self.songview.set_visible_child_name("vgrid" if key == "grid" else "list")
+            for k, b in self.viewbtns.items():
+                b._quiet = True
+                b.set_active(k == key)
+                b._quiet = False
+            if key == "grid":
+                self.vgrid.set_rows(self.rows, self.source[0])
+            return
         flow = key == "coverflow"
         self.coverflow.set_visible(flow)
         if flow:
@@ -1184,6 +1264,8 @@ class Window(Gtk.ApplicationWindow):
             return self.albumlist.selected_rows()
         if v == "grid":
             return self.grid.selected_rows()
+        if v == "vgrid":
+            return self.vgrid.selected_rows()
         ids = self.songs.selected_ids()
         by = {r["id"]: r for r in self.rows}
         return [by[i] for i in ids if i in by]
@@ -1399,6 +1481,8 @@ class Window(Gtk.ApplicationWindow):
             self.lcd.update()
         elif ev == "track":
             self.lcd.update()
+            if val and val.get("video"):
+                self.v_title.set_text(val.get("title") or "")
             if val and val.get("kind") == "song":
                 self.songs.mark_playing(val["id"])
                 r = self.lib.track(val["id"])
@@ -1426,7 +1510,9 @@ class Window(Gtk.ApplicationWindow):
             self._vol_quiet = False
         elif ev == "modes":
             self._sync_modes()
-        elif ev in ("error", "busy"):
+        elif ev == "video":
+            self.show_video(val)
+        elif ev in ("error", "busy", "note"):
             self.lcd.set_busy(val)
             if getattr(self, "_busy_timer", None):
                 GLib.source_remove(self._busy_timer)
@@ -1443,7 +1529,12 @@ class Window(Gtk.ApplicationWindow):
 
     def _show_art(self, row, title):
         self.art_title.set_text(title)
-        self.art_img.set_from_pixbuf(art.for_song(row["path"], 180) or art.placeholder(180, self.dark))
+        if (row["media"] if "media" in row.keys() else "song") != "song":
+            from . import video
+            pix = video.poster(row["path"], 180)        # its cover, or a frame from it (C12)
+        else:
+            pix = art.for_song(row["path"], 180)
+        self.art_img.set_from_pixbuf(pix or art.placeholder(180, self.dark))
 
     def _lib_changed(self, what, ids=None):
         """Library changes, gathered and handled together once the main loop is free. A rating or a
@@ -1495,6 +1586,13 @@ class Window(Gtk.ApplicationWindow):
     def _key(self, w, ev):
         focus = self.get_focus()
         typing = isinstance(focus, (Gtk.Entry, Gtk.TextView)) or getattr(self, "_editing", False)
+        if self.content.get_visible_child_name() == "video" and not typing and \
+                ev.keyval in (Gdk.KEY_f, Gdk.KEY_F, Gdk.KEY_F11, Gdk.KEY_Escape) and not ev.state & Gdk.ModifierType.CONTROL_MASK:
+            if ev.keyval == Gdk.KEY_Escape:
+                self.hide_video()
+            else:
+                self.run("fullscreen")
+            return True
         if ev.keyval == Gdk.KEY_space and not typing:
             self.run("play-pause")
             return True
@@ -1533,7 +1631,7 @@ class Window(Gtk.ApplicationWindow):
         def done(res):
             self.scanning = False
             self.lcd.set_busy(None)
-            self.reload_songs() if self.source[0] == "music" else None
+            self.reload_songs() if self.source[0] in ("music", "movies", "tv", "musicvideos") else None
             self.report_bad_names()
 
         def fail(e):
@@ -1602,7 +1700,17 @@ class Window(Gtk.ApplicationWindow):
         from .library import walk_audio
         ids = []
         folders_to_scan = []
+        from . import video
         for p in paths:
+            if os.path.isdir(p) and self.source[0] in ("movies", "tv", "musicvideos"):
+                # a folder dropped on a video section is a video folder (C12-02)
+                self.add_video_folder(p)
+                continue
+            if os.path.isfile(p) and video.is_video(p) and not p.lower().endswith((".m4a", ".m4b")):
+                tid = self.lib.add_file(p, as_video=True)       # a video added by hand comes in
+                if tid:
+                    ids.append(tid)
+                continue
             if os.path.isdir(p):
                 self.lib.add_folder(p)
                 folders = self.settings["music_folders"] or []
@@ -1785,7 +1893,7 @@ class Window(Gtk.ApplicationWindow):
 
     def act_add_file(self):
         from . import dialogs
-        files = dialogs.choose_files(self, "Add to Library", audio=True)
+        files = dialogs.choose_files(self, "Add to Library", audio=True, video=True)
         if files:
             return self.add_paths(files, background=True)
 
@@ -1952,9 +2060,17 @@ class Window(Gtk.ApplicationWindow):
 
     def act_view_options(self):
         from . import dialogs
-        cols = dialogs.view_options(self, self.settings["columns"])
+        sec = getattr(self, "_layout", "music")
+        now = self.settings["columns"] if sec == "music" else \
+            (self.settings.get("video_columns") or {}).get(sec) or views.VIDEO_COLUMNS[sec]
+        cols = dialogs.view_options(self, now)
         if cols is not None:
-            self.settings.set("columns", cols)
+            if sec == "music":
+                self.settings.set("columns", cols)
+            else:
+                vc = dict(self.settings.get("video_columns") or {})
+                vc[sec] = cols
+                self.settings.set("video_columns", vc)
             self.songs.set_columns(cols)
             self.apply_search()
         return cols
@@ -2010,10 +2126,315 @@ class Window(Gtk.ApplicationWindow):
         return self.mini
 
     def act_fullscreen(self):
+        if self.video_showing():
+            return self.video_full(not self.video_fs)      # a video fills the screen (C12-04)
         if self.is_fullscreen():
             self.unfullscreen()
         else:
             self.fullscreen()
+
+    # ================================================================ video (C12-04)
+    def _video_page(self):
+        """The picture of a video playing, in the main pane, with its own small controls: they show
+        while the mouse moves, and stay away in full screen until it does."""
+        self.video_fs = False
+        self.video_fs_win = None
+        self.video_win = None           # Chordamp's video window
+        self.video_prev = "songs"
+        self.video_widget = None
+        self.video_slot = Gtk.Box()
+        self.video_holder = Gtk.Overlay()
+        self.video_bg = Gtk.EventBox()
+        self.video_bg.get_style_context().add_class("chord-video")
+        self.video_bg.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.video_bg.connect("button-press-event", self._video_press)
+        self.video_bg.connect("motion-notify-event", lambda *_: self._video_controls_show())
+        self.video_frame = Gtk.Box()
+        self.video_bg.add(self.video_frame)
+        self.video_holder.add(self.video_bg)
+        bar = Gtk.Box(spacing=6)
+        bar.get_style_context().add_class("chord-video-bar")
+        bar.set_valign(Gtk.Align.END)
+        bar.set_margin_start(12)
+        bar.set_margin_end(12)
+        bar.set_margin_bottom(12)
+        self.v_play = round_button("pause", "Pause", lambda: self.run("play-pause"))
+        bar.pack_start(self.v_play, False, False, 0)
+        self.v_title = Gtk.Label(xalign=0)
+        self.v_title.set_ellipsize(Pango.EllipsizeMode.END)
+        self.v_title.set_width_chars(16)
+        bar.pack_start(self.v_title, False, False, 4)
+        self.v_time = Gtk.Label(label="0:00")
+        bar.pack_start(self.v_time, False, False, 0)
+        self.v_seek = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 1)
+        self.v_seek.set_draw_value(False)
+        self.v_seek.connect("change-value", lambda w, sc, v: (self.app.playback.engine.seek(max(0.0, v)), False)[1])
+        bar.pack_start(self.v_seek, True, True, 0)
+        self.v_left = Gtk.Label(label="")
+        bar.pack_start(self.v_left, False, False, 0)
+        self.v_subs = Gtk.MenuButton()
+        self.v_subs.set_image(icon("subtitles"))
+        self.v_subs.set_tooltip_text("Subtitles and sound")
+        self.v_subs.set_relief(Gtk.ReliefStyle.NONE)
+        self.v_subs.connect("toggled", lambda b: b.get_active() and self._fill_tracks_menu())
+        bar.pack_start(self.v_subs, False, False, 0)
+        self.v_full = round_button("fullscreen", "Full screen (F)", lambda: self.run("fullscreen"))
+        bar.pack_start(self.v_full, False, False, 0)
+        self.v_back = Gtk.Button(label="Library")
+        self.v_back.set_tooltip_text("Back to the library; the video keeps playing (View > Show Video brings it back)")
+        self.v_back.set_relief(Gtk.ReliefStyle.NONE)
+        self.v_back.connect("clicked", lambda *_: self.hide_video())
+        bar.pack_start(self.v_back, False, False, 0)
+        self.video_bar = bar
+        self.video_holder.add_overlay(bar)
+        self.video_slot.pack_start(self.video_holder, True, True, 0)
+        self.content.add_named(self.video_slot, "video")
+        self._vbar_timer = None
+        GLib.timeout_add(250, self._video_tick)
+
+    def video_showing(self):
+        return self.video_widget is not None and (self.content.get_visible_child_name() == "video" or self.video_fs
+                                                  or (self.video_win is not None and self.video_win.get_visible()))
+
+    def show_video(self, widget):
+        """A video starts (widget: its picture) or stops (None)."""
+        if widget is None:
+            if self.video_fs:
+                self.video_full(False)
+            if self.content.get_visible_child_name() == "video":
+                self.content.set_visible_child_name(self.video_prev or "songs")
+            if self.video_win is not None:
+                self.video_win.hide()
+            self.video_widget_on = False
+            return
+        if self.video_widget is not widget:
+            for c in self.video_frame.get_children():
+                self.video_frame.remove(c)
+            if widget.get_parent() is not None:
+                widget.get_parent().remove(widget)
+            self.video_frame.pack_start(widget, True, True, 0)
+            widget.show()
+            self.video_widget = widget
+        self.video_widget_on = True
+        n = self.app.playback.now or self.app.playback.engine.item or {}
+        self.v_title.set_text(n.get("title") or "")
+        if self.settings.get("look") == "classic":
+            self._video_window()
+            return
+        if self.content.get_visible_child_name() != "video":
+            self.video_prev = self.content.get_visible_child_name() or "songs"
+        self.video_holder.show_all()
+        self.content.set_visible_child_name("video")
+        self._video_controls_show()
+
+    def hide_video(self):
+        """Back to the library while the video plays on."""
+        if self.video_fs:
+            self.video_full(False)
+        self.content.set_visible_child_name(self.video_prev or "songs")
+
+    def act_show_video(self):
+        if not getattr(self, "video_widget_on", False):
+            self.info("No video is playing.")
+            return None
+        self.show_video(self.video_widget)
+        return True
+
+    def _video_window(self):
+        """In Chordamp the main window is away: the picture gets a window of its own, as Winamp's did."""
+        if self.video_win is None:
+            w = Gtk.Window(title="%s Video" % APP_NAME)
+            w.set_default_size(640, 400)
+            w.set_transient_for(None)
+            w.connect("delete-event", lambda *_: (w.hide(), True)[1])
+            w.connect("key-press-event", self._video_key)
+            self.video_win = w
+        if self.video_holder.get_parent() is not self.video_win:
+            self.video_holder.get_parent().remove(self.video_holder)
+            self.video_win.add(self.video_holder)
+        self.video_win.show_all()
+        self.video_win.present()
+
+    def video_full(self, on):
+        """The picture over the whole screen, or back where it was."""
+        if on == self.video_fs or self.video_widget is None:
+            return self.video_fs
+        if on:
+            w = Gtk.Window()
+            w.get_style_context().add_class("chord-video")
+            w.connect("key-press-event", self._video_key)
+            w.connect("delete-event", lambda *_: (self.video_full(False), True)[1])
+            self._video_home = self.video_holder.get_parent()
+            self._video_home.remove(self.video_holder)
+            w.add(self.video_holder)
+            w.show_all()
+            w.fullscreen()
+            self.video_fs_win = w
+            self.video_fs = True
+            self._video_controls_show()
+        else:
+            w, self.video_fs_win = self.video_fs_win, None
+            if w is not None:
+                w.remove(self.video_holder)
+                w.destroy()
+            home = getattr(self, "_video_home", None) or self.video_slot
+            home.add(self.video_holder) if not isinstance(home, Gtk.Box) else home.pack_start(self.video_holder, True, True, 0)
+            self.video_holder.show_all()
+            self.video_fs = False
+            self.video_bar.show()
+        return self.video_fs
+
+    def _video_press(self, w, ev):
+        if ev.type == Gdk.EventType._2BUTTON_PRESS and ev.button == 1:
+            self.run("fullscreen")
+            return True
+        if ev.button == 1:
+            self._video_controls_show()
+        return False
+
+    def _video_key(self, w, ev):
+        """Keys while the picture fills the screen or sits in its own window."""
+        k = ev.keyval
+        if k == Gdk.KEY_Escape and self.video_fs:
+            self.video_full(False)
+        elif k in (Gdk.KEY_f, Gdk.KEY_F, Gdk.KEY_F11):
+            self.run("fullscreen")
+        elif k == Gdk.KEY_space:
+            self.run("play-pause")
+        elif k == Gdk.KEY_Left:
+            self.run("skip:-10")
+        elif k == Gdk.KEY_Right:
+            self.run("skip:10")
+        else:
+            return False
+        self._video_controls_show()
+        return True
+
+    def _video_controls_show(self):
+        self.video_bar.show()
+        win = (self.video_fs_win or self).get_window()
+        if win is not None:
+            win.set_cursor(None)
+        if self._vbar_timer:
+            GLib.source_remove(self._vbar_timer)
+        self._vbar_timer = GLib.timeout_add_seconds(3, self._video_controls_hide)
+
+    def _video_controls_hide(self):
+        self._vbar_timer = None
+        if self.app.playback.engine.state == "playing":
+            self.video_bar.hide()
+            if self.video_fs and self.video_fs_win is not None and self.video_fs_win.get_window() is not None:
+                self.video_fs_win.get_window().set_cursor(Gdk.Cursor.new_from_name(self.get_display(), "none"))
+        return False
+
+    def _video_tick(self):
+        if not getattr(self, "video_widget_on", False) or not self.video_bar.get_visible():
+            return True
+        e = self.app.playback.engine
+        pos, dur = e.position(), e.duration()
+        self.v_time.set_text(views.fmt_time(pos))
+        self.v_left.set_text("-" + views.fmt_time(max(0.0, dur - pos)) if dur else "")
+        self.v_seek.set_range(0, max(1.0, dur))
+        self.v_seek.set_value(pos)
+        playing = e.state == "playing"
+        self.v_play.set_image(icon("pause" if playing else "play"))
+        self.v_play.set_tooltip_text("Pause" if playing else "Play")
+        return True
+
+    def _fill_tracks_menu(self):
+        """The subtitles and sound tracks of the video playing, to choose from."""
+        e = self.app.playback.engine
+        m = Gtk.Menu()
+        cur = e.current_text()
+        head = Gtk.MenuItem(label="Subtitles")
+        head.set_sensitive(False)
+        m.append(head)
+        group = None
+        texts = e.text_tracks()
+        for i, name in [(-1, "Off")] + texts:
+            it = Gtk.RadioMenuItem.new_with_label_from_widget(group, name)
+            group = it
+            it.set_active(i == cur)
+            it.connect("activate", lambda w, i=i: w.get_active() and self.run("subtitles:%s" % ("off" if i < 0 else i)))
+            m.append(it)
+        auds = e.audio_tracks()
+        if len(auds) > 1:
+            m.append(Gtk.SeparatorMenuItem())
+            head = Gtk.MenuItem(label="Sound")
+            head.set_sensitive(False)
+            m.append(head)
+            group = None
+            ca = e.cur.pb.get_property("current-audio")
+            for i, name in auds:
+                it = Gtk.RadioMenuItem.new_with_label_from_widget(group, name)
+                group = it
+                it.set_active(i == ca)
+                it.connect("activate", lambda w, i=i: w.get_active() and self.run("audio-track:%d" % i))
+                m.append(it)
+        m.show_all()
+        self.v_subs.set_popup(m)
+        self.tracks_menu = m
+        return m
+
+    def act_subtitles(self, which="next"):
+        """Subtitles: "off", a number, or "next" (round to off and on again)."""
+        e = self.app.playback.engine
+        texts = [i for i, _n in e.text_tracks()]
+        if which == "off":
+            e.set_text(-1)
+            return -1
+        if which == "next":
+            cur = e.current_text()
+            order = [-1] + texts
+            nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else (texts[0] if texts else -1)
+            e.set_text(nxt)
+            return nxt
+        i = int(which)
+        e.set_text(i if i in texts else -1)
+        return i if i in texts else -1
+
+    def act_audio_track(self, which="next"):
+        e = self.app.playback.engine
+        n = len(e.audio_tracks())
+        if n < 2:
+            return None
+        i = (e.cur.pb.get_property("current-audio") + 1) % n if which == "next" else max(0, min(n - 1, int(which)))
+        e.set_audio_track(i)
+        return i
+
+    def act_add_video_folder(self):
+        """File > Add Video Folder (C12-02): its movies, TV shows and music videos come in, and
+        Chord watches it from then on."""
+        from . import dialogs
+        d = dialogs.choose_folder(self, "Add Video Folder")
+        if d:
+            return self.add_video_folder(d)
+        return None
+
+    def add_video_folder(self, d):
+        folders = list(self.settings.get("video_folders") or [])
+        if d not in folders:
+            self.settings.set("video_folders", folders + [d])
+        self.lib.add_video_folder(d)
+        if getattr(self, "watcher", None):
+            self.watcher.watch([d])
+        self.rescan()
+        return d
+
+    def video_roots(self):
+        return [r for r in (self.settings.get("video_folders") or []) if os.path.isdir(r)]
+
+    def open_show(self, rows):
+        """A TV show's poster opened: its episodes, in the list."""
+        show = (rows[0]["show"] or rows[0]["album"]) if rows else None
+        if show and "show" in self.browser.choice:
+            self.browser.choice = {k: None for k in self.browser.choice}
+            self.browser.choice["show"] = show
+            self.browser.set_rows(self.all_rows)
+            self.browser_box.set_visible(True)
+        self.set_view("list")
+        self.apply_search()
+        return show
 
     # ---- Controls
     def act_play_pause(self):
@@ -2025,7 +2446,7 @@ class Window(Gtk.ApplicationWindow):
             ids = self.songs.ids_in_order() if self.songview.get_visible_child_name() == "list" else [r["id"] for r in rows]
             first = rows[0]["id"]
             self.play_from_rows(ids, ids.index(first) if first in ids else 0)
-        elif self.source[0] in ("music", "playlist", "smart", "folder", "shared", "sharedpl") and self.rows:
+        elif self.source[0] in ("music", "playlist", "smart", "folder", "shared", "sharedpl") + ("movies", "tv", "musicvideos") and self.rows:
             self.play_from_rows(self.songs.ids_in_order(), 0)
         elif self.source[0] == "podcasts":
             self.podview.play_selected()
