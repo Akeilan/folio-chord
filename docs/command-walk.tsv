@@ -5,6 +5,7 @@ New Playlist Folder	new-folder	ok
 Edit Smart Playlist…	edit-smart	Select a Smart Playlist first.
 Add File to Library…	add-file	ok
 Add Folder to Library…	add-folder	ok
+Add Video Folder…	add-video-folder	ok
 Check Music Folders Again	rescan	ok
 Import Playlist…	import-playlist	ok
 Export Playlist…	export-playlist	ok
@@ -50,6 +51,7 @@ Show Up Next	up-next	ok
 Show Visualizer	visualizer	ok
 Switch to Mini Player	mini-player	ok
 Full Screen	fullscreen	ok
+Show Video	show-video	No video is playing.
 Standard	look:standard	ok
 Chordamp	look:classic	ok
 Play/Pause	play-pause	ok
@@ -62,6 +64,9 @@ Decrease Volume	volume-down	ok
 Mute	mute	ok
 Skip Back 15 Seconds	skip:-15	ok
 Skip Forward 30 Seconds	skip:30	ok
+Off	subtitles:off	ok
+Next Subtitles	subtitles:next	ok
+Next Sound Track	audio-track:next	ok
 0.5×	speed:0.5	Playback speed is for podcast episodes.
 0.75×	speed:0.75	Playback speed is for podcast episodes.
 1×	speed:1	Playback speed is for podcast episodes.
