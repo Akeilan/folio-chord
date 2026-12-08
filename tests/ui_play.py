@@ -4,10 +4,10 @@
 import os
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import check, music, pump, run, shot, wait  # noqa: E402
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
-from folio_chord import player  # noqa: E402
+from bpss_music import player  # noqa: E402
 
 
 def main():
@@ -148,10 +148,10 @@ def main():
     if app.mpris.conn is not None:  # noqa: F821
         import subprocess
         q = ("import gi; from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); "
-             "r = b.call_sync('org.mpris.MediaPlayer2.folio_chord', '/org/mpris/MediaPlayer2', 'org.freedesktop.DBus.Properties', 'Get', "
+             "r = b.call_sync('org.mpris.MediaPlayer2.bpss_music', '/org/mpris/MediaPlayer2', 'org.freedesktop.DBus.Properties', 'Get', "
              "GLib.Variant('(ss)', ('org.mpris.MediaPlayer2.Player', 'Metadata')), None, 0, 3000, None); "
              "print(r.unpack()[0].get('xesam:title')); "
-             "b.call_sync('org.mpris.MediaPlayer2.folio_chord', '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', 'Pause', "
+             "b.call_sync('org.mpris.MediaPlayer2.bpss_music', '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', 'Pause', "
              "None, None, 0, 3000, None)")
         if pb.engine.state != "playing":
             w.run("play-pause")

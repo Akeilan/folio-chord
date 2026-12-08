@@ -1,4 +1,4 @@
-"""Test songs: short tones in every format Folio Chord reads, made with GStreamer and tagged with
+"""Test songs: short tones in every format Music Player reads, made with GStreamer and tagged with
 mutagen.  make(dir) -> {name: path}"""
 import os
 
@@ -36,7 +36,7 @@ def make(d, secs=2.0):
     os.makedirs(d, exist_ok=True)
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
-    from folio_chord import tags
+    from bpss_music import tags
     songs = [
         ("Blue Train", "Coltrane Quartet", "Night Sessions", "Jazz", 1957, 1, 4, "flac", 440),
         ("Moment's Notice", "Coltrane Quartet", "Night Sessions", "Jazz", 1957, 2, 4, "mp3", 494),

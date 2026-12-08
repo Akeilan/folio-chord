@@ -1,4 +1,4 @@
-"""Makes Folio Chord's icons: symbolic (one-colour, recoloured by the app's own CSS) 16x16
+"""Makes Music Player's icons: symbolic (one-colour, recoloured by the app's own CSS) 16x16
 action icons and the app icon. python3 tools/mkicons.py"""
 import os
 
@@ -89,16 +89,16 @@ def main():
                     '<path fill="#bebebe" fill-rule="evenodd" d="%s"/></svg>\n' % d)
     apps = os.path.join(HERE, "..", "packaging", "root", "usr", "share", "icons", "hicolor", "scalable", "apps")
     os.makedirs(apps, exist_ok=True)
-    with open(os.path.join(apps, "folio-chord.svg"), "w") as f:
+    with open(os.path.join(apps, "bpss-music.svg"), "w") as f:
         f.write(APP)
     import gi
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import GdkPixbuf
-    svg = os.path.join(apps, "folio-chord.svg")
+    svg = os.path.join(apps, "bpss-music.svg")
     for s in (16, 24, 32, 48, 64, 128, 256):
         d = os.path.join(HERE, "..", "packaging", "root", "usr", "share", "icons", "hicolor", "%dx%d" % (s, s), "apps")
         os.makedirs(d, exist_ok=True)
-        GdkPixbuf.Pixbuf.new_from_file_at_size(svg, s, s).savev(os.path.join(d, "folio-chord.png"), "png", [], [])
+        GdkPixbuf.Pixbuf.new_from_file_at_size(svg, s, s).savev(os.path.join(d, "bpss-music.png"), "png", [], [])
     print("icons written")
 
 

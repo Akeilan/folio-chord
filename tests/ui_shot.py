@@ -1,5 +1,5 @@
 import os, sys, time
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 import mkaudio, themecheck
 from gi.repository import Gtk
 def pump(t=0.3):
@@ -18,12 +18,12 @@ win.songs.view.set_cursor(Gtk.TreePath.new_from_indices([1]))
 win.run("play-selection")
 pump(1.0)
 out = os.environ.get("UI_OUT", "/tmp/ui_out"); os.makedirs(out, exist_ok=True)
-themecheck.save(win, out + "/main_%s.png" % os.environ.get("FOLIO_THEME"))
+themecheck.save(win, out + "/main_%s.png" % os.environ.get("BPSS_THEME"))
 win.run("view:grid"); pump(0.5)
-themecheck.save(win, out + "/grid_%s.png" % os.environ.get("FOLIO_THEME"))
+themecheck.save(win, out + "/grid_%s.png" % os.environ.get("BPSS_THEME"))
 win.run("view:list")
 win.select_source("podcasts"); pump(0.4)
-themecheck.save(win, out + "/pods_%s.png" % os.environ.get("FOLIO_THEME"))
+themecheck.save(win, out + "/pods_%s.png" % os.environ.get("BPSS_THEME"))
 print("shots done")
 sys.stdout.flush()
 os._exit(0)

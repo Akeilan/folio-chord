@@ -3,10 +3,10 @@
 import os
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import answer, check, music, pump, run, shot, wait  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
-from folio_chord import dialogs, library, tags  # noqa: E402
+from bpss_music import dialogs, library, tags  # noqa: E402
 
 
 def main():
@@ -77,7 +77,7 @@ def main():
         dlg.entries["year"].set_text("1958")
         dlg.rating.set_active_id("100")
         dlg.vol.set_value(50)
-        dlg.set_art(open(os.path.join(os.environ["FOLIO_TESTS"], "art.png"), "rb").read())
+        dlg.set_art(open(os.path.join(os.environ["BPSS_TESTS"], "art.png"), "rb").read())
         check(dlg.nb.get_n_pages() == 5, "Get Info: Summary, Info, Options, Lyrics, Artwork")
         return Gtk.ResponseType.OK
     answer("Get Info", edit)

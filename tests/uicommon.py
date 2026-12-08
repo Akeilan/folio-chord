@@ -1,4 +1,4 @@
-"""Shared helpers for the UI tests, run inside Folio Chord (FOLIO_TEST_SCRIPT):
+"""Shared helpers for the UI tests, run inside Music Player (BPSS_TEST_SCRIPT):
 check, pump, wait, answer dialogs, and test music."""
 import os
 import sys
@@ -7,15 +7,15 @@ import traceback
 
 from gi.repository import Gtk
 
-HERE = os.environ.get("FOLIO_TESTS") or os.path.dirname(os.path.abspath(__file__))
+HERE = os.environ.get("BPSS_TESTS") or os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 OUT = os.environ.get("UI_OUT", "/tmp/ui_out")
 os.makedirs(OUT, exist_ok=True)
 FAILS = []
 N = [0]
 try:        # messages are answered at once in the tests (each is still recorded as win.last_message)
-    from folio_chord import dialogs as _d
-    _d.RESPONSE.setdefault("Folio Chord", 1)
+    from bpss_music import dialogs as _d
+    _d.RESPONSE.setdefault("Music Player", 1)
 except Exception:
     pass
 
@@ -54,7 +54,7 @@ def wait(cond, secs=10):
 
 def answer(title, fn):
     """Answer the dialog with this title: fn(dialog) -> response (or a response)."""
-    from folio_chord import dialogs
+    from bpss_music import dialogs
     dialogs.RESPONSE[title] = fn
 
 

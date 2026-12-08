@@ -13,8 +13,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
-os.environ.setdefault("FOLIO_CHORD_AUDIOSINK", "fakesink")
-os.environ["FOLIO_CHORD_NO_KEYRING"] = "1"
+os.environ.setdefault("BPSS_MUSIC_AUDIOSINK", "fakesink")
+os.environ["BPSS_MUSIC_NO_KEYRING"] = "1"
 TMP = tempfile.mkdtemp(prefix="chord-b11-")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
 import gi  # noqa: E402
@@ -22,7 +22,7 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
 Gst.init(None)
 import mkaudio  # noqa: E402
-from folio_chord import cast, cd, library as L, organize, sharing, tags  # noqa: E402
+from bpss_music import cast, cd, library as L, organize, sharing, tags  # noqa: E402
 
 FAILS = []
 N = [0]
@@ -74,7 +74,7 @@ for i in range(8):
     except urllib.error.HTTPError as e:
         codes.append(e.code)
 check(codes[:5] == [403] * 5 and 429 in codes[5:], "C11-01: after five wrong passcodes the library makes you wait", codes)
-st, hd, _ = raw(port, "/folio/tracks", {sharing.PASS_HEADER: "right-code"})
+st, hd, _ = raw(port, "/bpss/tracks", {sharing.PASS_HEADER: "right-code"})
 check(st == 429 and int(hd.get("retry-after", "0")) >= 1, "C11-01: even the right one waits its turn, and says how long", (st, hd.get("retry-after")))
 share.doorman.right("127.0.0.1")
 check(len(sharing.Remote("127.0.0.1", port, passcode="right-code").tracks()) == len(rows),
@@ -92,19 +92,19 @@ port = share.start()
 tid = rows[0]["id"]
 size = os.path.getsize(rows[0]["path"])
 whole = open(rows[0]["path"], "rb").read()
-st, hd, body = raw(port, "/folio/stream/%d" % tid, {"Range": "bytes=-100"})
+st, hd, body = raw(port, "/bpss/stream/%d" % tid, {"Range": "bytes=-100"})
 check(st == 206 and body == whole[-100:] and hd.get("content-range") == "bytes %d-%d/%d" % (size - 100, size - 1, size),
       "C11-07: “the last 100 bytes” gives the last 100 bytes", (st, len(body), hd.get("content-range")))
-st, hd, body = raw(port, "/folio/stream/%d" % tid, {"Range": "bytes=10-19"})
+st, hd, body = raw(port, "/bpss/stream/%d" % tid, {"Range": "bytes=10-19"})
 check(st == 206 and body == whole[10:20], "C11-07: a middle piece is that piece", (st, len(body)))
-st, hd, body = raw(port, "/folio/stream/%d" % tid, {"Range": "bytes=%d-" % (size + 5)})
+st, hd, body = raw(port, "/bpss/stream/%d" % tid, {"Range": "bytes=%d-" % (size + 5)})
 check(st == 416 and hd.get("content-range") == "bytes */%d" % size and hd.get("content-length") == "0",
       "C11-07: a range past the end is refused with the size, and no body", (st, hd))
-st, hd, body = raw(port, "/folio/stream/%d" % tid, {"Range": "bytes=abc"})
+st, hd, body = raw(port, "/bpss/stream/%d" % tid, {"Range": "bytes=abc"})
 check(st == 200 and body == whole, "C11-07: a range that makes no sense gets the whole song, not an error", (st, len(body)))
-st, _h, _b = raw(port, "/folio/stream/99999999999999999999999")
+st, _h, _b = raw(port, "/bpss/stream/99999999999999999999999")
 check(st == 404, "C11-07: a song number too big for the library is just not found", st)
-st, hd, body = raw(port, "/folio/tracks", method="HEAD")
+st, hd, body = raw(port, "/bpss/tracks", method="HEAD")
 check(st == 200 and body == b"", "C11-07: HEAD asks without getting a body", (st, len(body)))
 check(sharing.parse_range("bytes=-0", 100) == "bad" and sharing.parse_range("bytes=5-2", 100) == "bad"
       and sharing.parse_range("bytes=90-500", 100) == (90, 99) and sharing.parse_range(None, 100) is None,

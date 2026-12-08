@@ -1,7 +1,7 @@
 # C3-12..C3-26 in the window: copying into the media folder and what happens when a CD goes in,
 # per-song equalizer and remembered places, watching the folders, podcast speed and skips and the
 # sleep timer, station playlists and your own stations, carrying on where you left off, lyrics,
-# duplicates, Cover Flow, nested Smart Playlist rules, importing an iTunes library, the sound
+# duplicates, the carousel, nested Smart Playlist rules, importing an iTunes library, the sound
 # outputs, your own equalizer presets, and Organize Music Folder with undo.
 import datetime
 import os
@@ -9,12 +9,12 @@ import plistlib
 import shutil
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import OUT, answer, check, music, pump, run, shot, wait  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
 import mkaudio  # noqa: E402
 import netstub  # noqa: E402
-from folio_chord import dialogs, player, radio, tags, watcher  # noqa: E402
+from bpss_music import dialogs, player, radio, tags, watcher  # noqa: E402
 
 
 def main():
@@ -208,11 +208,11 @@ def main():
     dialogs.RESPONSE.pop("Choose", None)
     dialogs.RESPONSE.pop("Confirm", None)
 
-    # ---- C3-21 Cover Flow
+    # ---- C3-21 the carousel
     w.run("view:coverflow")
     pump(0.4)
     cf = w.coverflow
-    check(cf.get_visible() and len(cf.albums) >= 3, "Cover Flow shows the albums", len(cf.albums))
+    check(cf.get_visible() and len(cf.albums) >= 3, "the carousel shows the albums", len(cf.albums))
     chosen = []
     cf.connect("chosen", lambda _w, rows: chosen.append(rows))
     cf.go(1)

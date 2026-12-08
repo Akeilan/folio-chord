@@ -1,4 +1,4 @@
-"""Short test videos for Chord's video checks (C12): made once into a folder and reused.
+"""Short test videos for the app's video checks (C12): made once into a folder and reused.
 
   make(folder)  {name: path}:
     movie        Big Test Movie (2019).mkv          3 s, red, a tone, no tags: a movie by its name

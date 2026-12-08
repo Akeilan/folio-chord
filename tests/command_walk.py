@@ -3,10 +3,10 @@
 import os
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import check, finish, music, pump  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
-from folio_chord import dialogs  # noqa: E402
+from bpss_music import dialogs  # noqa: E402
 
 w = win  # noqa: F821
 messages = []
@@ -20,9 +20,9 @@ def record(win_, text, title=None):
 
 dialogs.message = record
 for t in ("Get Info", "Multiple Item Information", "Smart Playlist", "View Options", "Options", "Burn Settings",
-          "Keyboard Shortcuts", "About Folio Chord", "Subscribe to Podcast", "Podcast Settings", "Open Stream", "Confirm",
+          "Keyboard Shortcuts", "About Music Player", "Subscribe to Podcast", "Podcast Settings", "Open Stream", "Confirm",
           "Choose", "Equalizer", "Add Stream to Favourites", "Organize Music Folder", "Make Preset", "Edit Presets",
-          "Jump to File", "Home Sharing"):
+          "Jump to File", "Library Sharing"):
     dialogs.RESPONSE[t] = Gtk.ResponseType.CANCEL
 for name in ("choose_files", "choose_folder", "save_file"):
     setattr(dialogs, name, (lambda *a, **k: [] if name == "choose_files" else None))

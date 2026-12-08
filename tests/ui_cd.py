@@ -5,12 +5,12 @@ import os
 import stat
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import answer, check, music, pump, run, shot, wait  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
 import mkaudio  # noqa: E402
 import netstub  # noqa: E402
-from folio_chord import cd, tags  # noqa: E402
+from bpss_music import cd, tags  # noqa: E402
 
 
 def main():
@@ -28,7 +28,7 @@ def main():
     cd.MUSICBRAINZ = stub.base + "/mb"
     media = os.path.join(tmp, "Media")
     w.settings["media_folder"] = media
-    os.environ["FOLIO_CHORD_FAKE_CD"] = disc
+    os.environ["BPSS_MUSIC_FAKE_CD"] = disc
     w._check_cd()
     ok = wait(lambda: w.cd_info is not None and w.cd_info.get("album") == "Fake Disc", 10)
     check(ok, "a CD in the drive shows under Devices, with its names from MusicBrainz", w.cd_info)
@@ -37,8 +37,8 @@ def main():
     pump(0.2)
     check([r[2] for r in w.cd_store] == ["Opening", "Middle", "Closing"] and w.cd_store[1][4] == "Test Band feat. Guest",
           "its tracks, names and artists")
-    check(any(h[2].get("User-Agent", "").startswith("FolioChord/") and "github.com" in h[2].get("User-Agent", "")
-              for h in stub.hits if h[0].startswith("/mb/")), "MusicBrainz is asked with Folio Chord's name (as it requires), nothing else")
+    check(any(h[2].get("User-Agent", "").startswith("BpssChord/") and "github.com" in h[2].get("User-Agent", "")
+              for h in stub.hits if h[0].startswith("/mb/")), "MusicBrainz is asked with Music Player's name (as it requires), nothing else")
     shot(w, "cd_disc")
     w.play_cd_track(2)
     ok = wait(lambda: app.playback.engine.state == "playing", 5)  # noqa: F821
@@ -73,7 +73,7 @@ def main():
     fake = os.path.join(tmp, "wodim")
     open(fake, "w").write("#!/bin/sh\necho \"$@\" > %s\nls \"$@\" >/dev/null 2>&1\necho done\nexit 0\n" % rec)
     os.chmod(fake, os.stat(fake).st_mode | stat.S_IEXEC)
-    os.environ["FOLIO_CHORD_WODIM"] = fake
+    os.environ["BPSS_MUSIC_WODIM"] = fake
     pid = lib.new_playlist("To Burn", tracks=[r["id"] for r in lib.tracks("album=?", ("Fake Disc",))])
     w.fill_sources()
     w.select_source("playlist", pid)

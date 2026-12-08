@@ -20,8 +20,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
-os.environ.setdefault("FOLIO_CHORD_AUDIOSINK", "fakesink")
-os.environ["FOLIO_CHORD_NO_KEYRING"] = "1"
+os.environ.setdefault("BPSS_MUSIC_AUDIOSINK", "fakesink")
+os.environ["BPSS_MUSIC_NO_KEYRING"] = "1"
 TMP = tempfile.mkdtemp(prefix="chord-b8-")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
 import gi  # noqa: E402
@@ -29,7 +29,7 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
 Gst.init(None)
 import mkaudio  # noqa: E402
-from folio_chord import itunes, keys, library as L, net, podcasts as P, radio, sharing, tags  # noqa: E402
+from bpss_music import itunes, keys, library as L, net, podcasts as P, radio, sharing, tags  # noqa: E402
 
 FAILS = []
 N = [0]
@@ -211,7 +211,7 @@ if made.get("mka"):
             said = str(e)
         check("mkvtoolnix" in said, "C8-41: without mkvtoolnix, changing a .mka says which package does it", said)
 from gi.repository import GLib  # noqa: E402
-from folio_chord import player  # noqa: E402
+from bpss_music import player  # noqa: E402
 eng = player.Engine()
 for ext in ("wma", "wv", "mp2", "mka"):
     if not made.get(ext):
@@ -398,7 +398,7 @@ check([t["title"] for t in rem.playlist(rpl)] == ["Sonata in C", "Locomotion", "
 check(rem.headers() == {sharing.PASS_HEADER: "pw"}, "C8-27: a shared song's request carries the passcode")
 share.stop()
 keys.save("share_pass", "secret")
-pf = os.path.join(os.environ["XDG_CONFIG_HOME"], "folio-chord", "passcodes.json")
+pf = os.path.join(os.environ["XDG_CONFIG_HOME"], "bpss-music", "passcodes.json")
 check(keys.load("share_pass") == "secret" and stat.S_IMODE(os.stat(pf).st_mode) == 0o600,
       "C8-37: without a keyring, passcodes go in a file only you can read")
 

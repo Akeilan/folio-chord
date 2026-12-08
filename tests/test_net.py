@@ -10,7 +10,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
-os.environ.setdefault("FOLIO_CHORD_AUDIOSINK", "fakesink")
+os.environ.setdefault("BPSS_MUSIC_AUDIOSINK", "fakesink")
 import mkaudio  # noqa: E402
 import netstub  # noqa: E402
 
@@ -18,10 +18,10 @@ T = tempfile.mkdtemp()
 ogg = os.path.join(T, "tone.ogg")
 mkaudio.tone(ogg, 3.0)
 stub = netstub.Stub(ogg)
-os.environ["FOLIO_CHORD_RADIO_API"] = stub.base
-os.environ["FOLIO_CHORD_APPLE_API"] = stub.base
-os.environ["FOLIO_CHORD_PODCASTINDEX_API"] = stub.base + "/pi"
-from folio_chord import library as L, net, podcasts as P, radio as R  # noqa: E402
+os.environ["BPSS_MUSIC_RADIO_API"] = stub.base
+os.environ["BPSS_MUSIC_APPLE_API"] = stub.base
+os.environ["BPSS_MUSIC_PODCASTINDEX_API"] = stub.base + "/pi"
+from bpss_music import library as L, net, podcasts as P, radio as R  # noqa: E402
 
 FAILS = []
 N = [0]
@@ -47,7 +47,7 @@ check([s["name"] for s in d.search(language="dutch")] == ["Jazz FM Test"], "by l
 check(d.tags()[0][0] == "rock" and d.countries()[0] == ("Netherlands", 1, "NL") and d.languages()[0][0] == "english",
       "tag, country and language lists")
 q = [h for h in stub.hits if h[0] == "/json/stations/search"][0]
-check(q[1].get("hidebroken") == "true" and q[2].get("User-Agent", "").startswith("FolioChord/"), "asks without broken stations, says who it is")
+check(q[1].get("hidebroken") == "true" and q[2].get("User-Agent", "").startswith("BpssChord/"), "asks without broken stations, says who it is")
 d.clicked(r[0])
 check(any(h[0] == "/json/url/u-jazz" for h in stub.hits), "a played station is counted, as the directory asks")
 check(R.servers() == [stub.base], "server from the setting")
@@ -62,7 +62,7 @@ check([s["name"] for s in R.recent(lib)] == ["News Talk Test", "Rock Radio Test"
 check([s["uuid"] for s in d.by_uuid(["u-rock"])] == ["u-rock"], "look stations up again by id")
 # a stream plays, and its song title arrives
 from gi.repository import GLib  # noqa: E402
-from folio_chord import player  # noqa: E402
+from bpss_music import player  # noqa: E402
 eng = player.Engine()
 ev = []
 eng.listen(lambda e, v: ev.append((e, v)))

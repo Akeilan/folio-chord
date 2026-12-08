@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Music Player
+GenericName=Music Player
+Comment=Part of the Basic Productivity Software Suite
+Exec=bpss-music %U
+Icon=bpss-music
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=audio/mpeg;audio/mp4;audio/x-m4a;audio/aac;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-wav;audio/wav;audio/x-aiff;audio/x-mpegurl;
+Keywords=music;player;radio;podcast;playlist;cd;video;
+StartupWMClass=org.bpss.Music
+Actions=PlayPause;Next;
+
+[Desktop Action PlayPause]
+Name=Play/Pause
+Exec=dbus-send --session --type=method_call --dest=org.mpris.MediaPlayer2.bpss_music /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.PlayPause
+
+[Desktop Action Next]
+Name=Next
+Exec=dbus-send --session --type=method_call --dest=org.mpris.MediaPlayer2.bpss_music /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.Next

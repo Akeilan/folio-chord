@@ -1,10 +1,10 @@
 # Video in the window (C12): Movies, TV Shows and Music Videos in the sidebar, filled only from the
-# video folders added; a video plays in the Chord window, full screen on F or a double-click and
+# video folders added; a video plays in the Music Player window, full screen on F or a double-click and
 # back on Esc; subtitles and sound tracks; the picture gets its own window in the classic look.
 import os
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import check, music, pump, run, shot, wait  # noqa: E402
 from gi.repository import Gdk, Gtk  # noqa: E402
 
@@ -61,7 +61,7 @@ def main():
     w.add_video_folder(vd)
     wait(lambda: not w.scanning, 60)
     pump(0.5)
-    from folio_chord import video
+    from bpss_music import video
     tr = lib.tracks()
     check(not any(video.is_video(r["path"]) for r in tr) and not any(r["path"].startswith(vd) for r in tr),
           "C12-02: Music stays songs only; a video folder brings in its videos and nothing else",
@@ -102,7 +102,7 @@ def main():
     w.run("play-selection")
     wait(lambda: pb.engine.state == "playing" and w.content.get_visible_child_name() == "video", 8)
     check(w.content.get_visible_child_name() == "video" and w.video_widget is not None and w.video_widget.get_parent() is w.video_frame,
-          "C12-04: a film plays in the Chord window", w.content.get_visible_child_name())
+          "C12-04: a film plays in the Music Player window", w.content.get_visible_child_name())
     pump(1.0)
     shot(w, "video-playing")
     check(w.v_title.get_text() == "Big Test Movie", "C12-04: the video bar names it", w.v_title.get_text())
@@ -160,7 +160,7 @@ def main():
 
     # ---- Get Info: a video's kind, show, season and episode (C12-06)
     from uicommon import answer
-    from folio_chord import dialogs, video
+    from bpss_music import dialogs, video
     film = [r for r in lib.videos("movies") if r["title"] == "Big Test Movie"][0]
 
     def edit_mkv(dl):
@@ -210,7 +210,7 @@ def main():
     lib.update([film["id"]], duration=3.0, position=0)
 
     # ---- the classic look: a window of its own
-    from folio_chord import classic
+    from bpss_music import classic
     classic.switch(w, "classic")
     pump(0.5)
     w.select_source("musicvideos")

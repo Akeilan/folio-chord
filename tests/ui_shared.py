@@ -1,12 +1,12 @@
-# C4-01 Home Sharing in the window: this library offered to the network, another one found,
+# C4-01 Library Sharing in the window: this library offered to the network, another one found,
 # browsed, played from, and left alone — a shared library can't be changed from here.
 import os
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import answer, check, music, pump, run, shot, wait  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
-from folio_chord import dialogs, library as L, sharing  # noqa: E402
+from bpss_music import dialogs, library as L, sharing  # noqa: E402
 import mkaudio  # noqa: E402
 
 
@@ -30,7 +30,7 @@ def main():
     tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), "chord_shared_%d" % os.getpid())
     os.makedirs(tmp, exist_ok=True)
 
-    # ---- a second library on this computer, standing in for the Chord on the other one
+    # ---- a second library on this computer, standing in for the music player on the other one
     other_dir = os.path.join(tmp, "other")
     mkaudio.make(other_dir, 2.0)
     other = L.Library(os.path.join(tmp, "other.db"))
@@ -42,7 +42,7 @@ def main():
     port = srv.start()
 
     # ---- sharing this library
-    on = dialogs.RESPONSE.get("Home Sharing")
+    on = dialogs.RESPONSE.get("Library Sharing")
 
     def say_yes(dlg):
         dlg.get_content_area()
@@ -50,12 +50,12 @@ def main():
             if isinstance(c, Gtk.CheckButton):
                 c.set_active(True)
         return Gtk.ResponseType.OK
-    answer("Home Sharing", say_yes)
+    answer("Library Sharing", say_yes)
     w.run("share-settings")
     pump(0.3)
     check(w.settings.get("share") and w.share_server is not None, "Share My Library turns sharing on")
     mine = sharing.Remote("127.0.0.1", w.share_server.port)
-    check(mine.info()["songs"] == len(lib.tracks()), "and another Chord sees this library's songs", mine.info())
+    check(mine.info()["songs"] == len(lib.tracks()), "and another computer sees this library's songs", mine.info())
     del on
 
     # ---- finding the other library and browsing it
@@ -117,13 +117,13 @@ def main():
     check(len(other.tracks()) == len(theirs) and all(os.path.exists(r["path"]) for r in theirs),
           "and the other library still has all its songs")
 
-    # ---- it goes away when the other Chord stops sharing
+    # ---- it goes away when the other the app stops sharing
     srv.stop()
     w.select_source("music")
     pump(0.2)
     w.find_shares(timeout=0.5, port=port, addresses=["127.0.0.1"])
     check(not any(f.get("name") == "Upstairs" for f in w.shares), "a library that stops sharing leaves the list", w.shares)
-    answer("Home Sharing", lambda dlg: Gtk.ResponseType.CANCEL)
+    answer("Library Sharing", lambda dlg: Gtk.ResponseType.CANCEL)
     w.run("share-settings")
     check(w.settings.get("share") and w.share_server is not None, "cancelling the dialog changes nothing")
 
@@ -132,11 +132,11 @@ def main():
             if isinstance(c, Gtk.CheckButton):
                 c.set_active(False)
         return Gtk.ResponseType.OK
-    answer("Home Sharing", say_no)
+    answer("Library Sharing", say_no)
     w.run("share-settings")
     pump(0.2)
     check(not w.settings.get("share") and w.share_server is None, "and turning sharing off stops it")
-    dialogs.RESPONSE.pop("Home Sharing", None)
+    dialogs.RESPONSE.pop("Library Sharing", None)
 
 
 run(main)

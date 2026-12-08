@@ -1,4 +1,4 @@
-# C3-27..C3-34: Chordamp, the classic small-player look — switching to it and back from the View
+# C3-27..C3-34: the Classic view, the small-player look — switching to it and back from the View
 # menu, the player window (transport, time, title, kbps/kHz, visualizer, volume, balance, shuffle,
 # repeat, EQ and PL buttons), the equalizer, the playlist editor, the media library, docking and
 # snapping, shade mode, double size, always on top, the keys, and classic .wsz skins.
@@ -6,10 +6,10 @@ import os
 import sys
 import zipfile
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import OUT, answer, check, music, pump, run, shot, wait  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gtk  # noqa: E402
-from folio_chord import classic, skin as skinmod  # noqa: E402
+from bpss_music import classic, skin as skinmod  # noqa: E402
 
 
 def key(ca, keyval, state=0):
@@ -50,11 +50,11 @@ def main():
     s = w.settings
     d, songs = music(w, secs=4.0)
     labels = [lab for lab, _c in w.commands]
-    check("Standard" in labels and "Chordamp" in labels, "View > Look has Standard and Chordamp")
-    # ---- switch to Chordamp
+    check("Standard" in labels and "Classic" in labels, "View > Look has Standard and Classic")
+    # ---- switch to the Classic view
     ca = w.run("look:classic")
     pump(0.5)
-    check(isinstance(ca, classic.Chordamp) and ca.shown(ca.main), "View > Look > Chordamp opens the Chordamp player")
+    check(isinstance(ca, classic.ClassicView) and ca.shown(ca.main), "View > Look > Classic opens the Classic player")
     check(not w.get_visible(), "the Standard window steps aside")
     check(s["look"] == "classic", "the look is remembered")
     check(ca.shown(ca.eq) and ca.shown(ca.pl), "the equalizer and playlist editor open with it")
@@ -240,7 +240,7 @@ def main():
     eqw.balance.set_value(-0.5)
     check(pb.engine.balance == -0.5 and s["balance"] == -0.5, "Equalizer: the balance slider in Standard")
     ca.set_balance(0.3)
-    check(abs(eqw.balance.get_value() - 0.3) < 0.01, "and it follows Chordamp's")
+    check(abs(eqw.balance.get_value() - 0.3) < 0.01, "and it follows the Classic view's")
     eqw.balance.set_value(0.02)
     check(pb.engine.balance == 0.0, "it snaps to the middle")
     eqw.hide()
@@ -273,8 +273,8 @@ def main():
         mx, my = ca.main.get_position()
         sx, sy = ca.snap(ca.pl, mx + 4, my + 116 + 6, ())
         check((sx, sy) == (mx, my + 116) or sy in (my + 116, my + 232), "windows snap to each other", ((mx, my), (sx, sy)))
-    check(classic.Chordamp.touching((0, 0, 275, 116), (0, 116, 275, 116)), "touching windows count as docked")
-    check(not classic.Chordamp.touching((0, 0, 275, 116), (0, 140, 275, 116)), "apart windows don't")
+    check(classic.ClassicView.touching((0, 0, 275, 116), (0, 116, 275, 116)), "touching windows count as docked")
+    check(not classic.ClassicView.touching((0, 0, 275, 116), (0, 140, 275, 116)), "apart windows don't")
     # ---- skins
     wsz = os.path.join(OUT, "green.wsz")
     with zipfile.ZipFile(wsz, "w") as z:
@@ -308,16 +308,16 @@ def main():
     check(ca.main._cursor_name == "close" and gw.get_cursor() is ca.cursor("close"), "a different one over the close button")
     shot(ca.main.area, "classic_skin")
     shot(ca.pl.area, "classic_skin_pl")
-    out = ca.export_skin(os.path.join(OUT, "Chordamp.wsz"))
+    out = ca.export_skin(os.path.join(OUT, "Classic.wsz"))
     with zipfile.ZipFile(out) as z:
         names = set(z.namelist())
-    check({"main.bmp", "cbuttons.bmp", "pledit.bmp", "eqmain.bmp", "viscolor.txt"} <= names, "Chordamp's own skin can be saved as a .wsz", names)
+    check({"main.bmp", "cbuttons.bmp", "pledit.bmp", "eqmain.bmp", "viscolor.txt"} <= names, "the Classic skin can be saved as a .wsz", names)
     check(skinmod.load_wsz(out).has("cbuttons"), "and read back")
     ca.set_skin("")
     pump(0.2)
-    check(ca.main.shape is None and ca.main.area.get_window().get_cursor() is None, "Chordamp's own skin: plain shape, the desktop's pointer")
+    check(ca.main.shape is None and ca.main.area.get_window().get_cursor() is None, "the Classic skin: plain shape, the desktop's pointer")
     c = px(ca.main.area, 150, 108)
-    check(not (c[1] > 140 and c[0] < 30), "Skins > Chordamp goes back to Chordamp's own")
+    check(not (c[1] > 140 and c[0] < 30), "Skins > Classic goes back to the Classic skin")
     # ---- back to Standard
     key(ca, Gdk.KEY_w, Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)
     pump(0.4)
@@ -326,7 +326,7 @@ def main():
     check(pb.engine.state == "playing", "the music carries on through the switch")
     w.run("look:classic")
     pump(0.3)
-    check(ca.shown(ca.main) and not w.get_visible(), "and Chordamp again")
+    check(ca.shown(ca.main) and not w.get_visible(), "and the Classic view again")
     ca.options_entries()[0][1]()
     pump(0.3)
     check(w.get_visible() and not ca.shown(ca.main), "Options > Standard Look")

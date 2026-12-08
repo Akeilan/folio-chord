@@ -1,0 +1,18 @@
+Music Player (bpss-music), part of the Basic Productivity Software Suite
+Copyright (c) 2026 BPSS contributors. MIT License; see LICENSE.
+
+Third-party material shipped in the package
+-------------------------------------------
+None. The program, its icons and the Classic view's own skin (drawn in code) are original work.
+No third-party skin is included; the Classic view can load a skin you supply.
+
+Used at run time, installed by the system (not shipped)
+-------------------------------------------------------
+- Python 3, GTK 3, GStreamer and its plugins (LGPL-2.1+; some plugins, like the MP3 encoder in
+  gstreamer1.0-plugins-ugly, are under their own licences), librsvg.
+- PyGObject (LGPL-2.1+), pycairo (LGPL-2.1 / MPL-1.1).
+- mutagen (GPL-2.0-or-later), for reading and writing tags. It is a separate package that the
+  program imports at run time; it is not shipped with or compiled into this program.
+- Recommended: mkvtoolnix (GPL-2.0), wodim and genisoimage (GPL-2.0), libsecret (LGPL-2.1+).
+- Online directories used only when you ask: radio-browser.info, Apple's public podcast
+  directory or Podcast Index, MusicBrainz and the Cover Art Archive.

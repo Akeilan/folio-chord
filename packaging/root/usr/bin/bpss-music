@@ -1,0 +1,5 @@
+#!/bin/sh
+# Music Player: music, internet radio and podcasts
+export PYTHONPATH="/usr/lib/bpss-music${PYTHONPATH:+:$PYTHONPATH}"
+export BPSS_MUSIC_SHARE="${BPSS_MUSIC_SHARE:-/usr/share/bpss-music}"
+exec "${BPSS_PYTHON:-/usr/bin/python3}" -m bpss_music "$@"

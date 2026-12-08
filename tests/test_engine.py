@@ -10,9 +10,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
-os.environ.setdefault("FOLIO_CHORD_AUDIOSINK", "fakesink")
+os.environ.setdefault("BPSS_MUSIC_AUDIOSINK", "fakesink")
 import mkaudio  # noqa: E402
-from folio_chord import library as L, playqueue, tags  # noqa: E402
+from bpss_music import library as L, playqueue, tags  # noqa: E402
 
 FAILS = []
 N = [0]
@@ -162,7 +162,7 @@ q.set_shuffle(False)
 
 # ---------------------------------------------------------------- playback
 from gi.repository import GLib  # noqa: E402
-from folio_chord import player  # noqa: E402
+from bpss_music import player  # noqa: E402
 
 eng = player.Engine()
 events = []

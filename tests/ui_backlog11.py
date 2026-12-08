@@ -6,10 +6,10 @@ import shutil
 import subprocess
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import answer, check, music, pump, run, wait  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
-from folio_chord import dialogs, tags  # noqa: E402
+from bpss_music import dialogs, tags  # noqa: E402
 
 XDO = shutil.which("xdotool") and os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
 
@@ -48,21 +48,21 @@ def main():
     tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), "chord_b11_%d" % os.getpid())
     os.makedirs(tmp, exist_ok=True)
     said = []
-    answer("Folio Chord", lambda dl: (said.append(" ".join(_texts(dl))), Gtk.ResponseType.OK)[1])
+    answer("Music Player", lambda dl: (said.append(" ".join(_texts(dl))), Gtk.ResponseType.OK)[1])
 
     # ---- C11-04 a second start shows the songs straight away, without waiting for a check
     with lib.lock:
         lib.db.commit()
     child = os.path.join(tmp, "child.py")
     with open(child, "w") as f:
-        f.write("import sys, os\nsys.path.insert(0, os.environ['FOLIO_TESTS'])\nfrom uicommon import pump, wait\n"
+        f.write("import sys, os\nsys.path.insert(0, os.environ['BPSS_TESTS'])\nfrom uicommon import pump, wait\n"
                 "wait(lambda: len(win.rows) > 0, 3)\nprint('ROWS %d' % len(win.rows))\nsys.stdout.flush()\nos._exit(0)\n")
-    import folio_chord
-    base = os.path.dirname(os.path.dirname(os.path.abspath(folio_chord.__file__)))     # the source or the installed copy
-    env = dict(os.environ, FOLIO_TEST_SCRIPT=child, FOLIO_TEST_DELAY="300", FOLIO_CHORD_NO_SCAN="1", PYTHONPATH=base)
-    out = subprocess.run([sys.executable, "-m", "folio_chord"], env=env, cwd=base, capture_output=True, text=True, timeout=90).stdout
+    import bpss_music
+    base = os.path.dirname(os.path.dirname(os.path.abspath(bpss_music.__file__)))     # the source or the installed copy
+    env = dict(os.environ, BPSS_TEST_SCRIPT=child, BPSS_TEST_DELAY="300", BPSS_MUSIC_NO_SCAN="1", PYTHONPATH=base)
+    out = subprocess.run([sys.executable, "-m", "bpss_music"], env=env, cwd=base, capture_output=True, text=True, timeout=90).stdout
     got = [ln for ln in out.splitlines() if ln.startswith("ROWS ")]
-    check(got and int(got[0].split()[1]) == len(lib.tracks()), "C11-04: opening Chord again shows every song at once, before any folder check", got or out[-300:])
+    check(got and int(got[0].split()[1]) == len(lib.tracks()), "C11-04: opening the app again shows every song at once, before any folder check", got or out[-300:])
 
     # ---- C11-03 a music folder that isn't there isn't an empty library
     away = d + "-unplugged"
@@ -204,13 +204,13 @@ def main():
         pump(0.1)
         short.after = ok.get_sensitive()
         return Gtk.ResponseType.CANCEL
-    answer("Home Sharing", short)
+    answer("Library Sharing", short)
     w.run("share-settings")
     pump(0.3)
-    dialogs.RESPONSE.pop("Home Sharing", None)
+    dialogs.RESPONSE.pop("Library Sharing", None)
     check(getattr(short, "result", None) == (False, True) and short.after, "C11-01: OK waits for a passcode of six characters, and says why",
           getattr(short, "result", None))
-    dialogs.RESPONSE.pop("Folio Chord", None)
+    dialogs.RESPONSE.pop("Music Player", None)
 
 
 def _all(widget):

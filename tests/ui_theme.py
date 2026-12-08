@@ -1,14 +1,14 @@
-# X2-01 for Folio Chord: started under a dark desktop theme (app dark, and app set to light) or the
-# loud FolioTestColour theme, every view, the small windows and the dialogs keep Chord's own colours.
+# X2-01 for Music Player: started under a dark desktop theme (app dark, and app set to light) or the
+# loud BpssTestColour theme, every view, the small windows and the dialogs keep the app's own colours.
 import os
 import sys
 import time
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 import themecheck  # noqa: E402
 from uicommon import FAILS, OUT, check, finish, music, pump, wait  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
-from folio_chord import dialogs  # noqa: E402
+from bpss_music import dialogs  # noqa: E402
 
 LOOKED = []
 
@@ -22,7 +22,7 @@ def look(w, where):
     for p in probs:
         print("FAIL " + p)
     if probs or os.environ.get("THEME_SHOTS"):
-        themecheck.save(w, os.path.join(OUT, "theme_%s%s_%s.png" % (themecheck.mode(), os.environ.get("FOLIO_THEME", ""),
+        themecheck.save(w, os.path.join(OUT, "theme_%s%s_%s.png" % (themecheck.mode(), os.environ.get("BPSS_THEME", ""),
                                                                     where.replace(" ", "_"))))
     FAILS.extend(probs)
     LOOKED.append(where)
@@ -32,7 +32,7 @@ def look(w, where):
 
 try:
     w = win  # noqa: F821
-    print("theme", os.environ.get("GTK_THEME"), "mode", themecheck.mode(), "app", os.environ.get("FOLIO_THEME", "desktop"))
+    print("theme", os.environ.get("GTK_THEME"), "mode", themecheck.mode(), "app", os.environ.get("BPSS_THEME", "desktop"))
     seen = set()
 
     def dlg(d):
@@ -44,9 +44,9 @@ try:
             look(d, "dialog " + t)
         return Gtk.ResponseType.CANCEL
     for t in ("Get Info", "Multiple Item Information", "Smart Playlist", "View Options", "Options", "Burn Settings",
-              "Keyboard Shortcuts", "About Folio Chord", "Subscribe to Podcast", "Podcast Settings", "Open Stream", "Confirm"):
+              "Keyboard Shortcuts", "About Music Player", "Subscribe to Podcast", "Podcast Settings", "Open Stream", "Confirm"):
         dialogs.RESPONSE[t] = dlg
-    dialogs.RESPONSE["Folio Chord"] = dlg
+    dialogs.RESPONSE["Music Player"] = dlg
     d, songs = music(w)
     w.songs.select_ids([w.rows[0]["id"]])
     w.songs.emit("play", 0)
@@ -66,7 +66,7 @@ try:
     w.fill_sources()
     w.select_source("playlist", pid)
     look(w, "playlist")
-    os.environ.setdefault("FOLIO_CHORD_WODIM", "/bin/true")
+    os.environ.setdefault("BPSS_MUSIC_WODIM", "/bin/true")
     w.run("burn")
     w.select_source("podcasts")
     look(w, "podcasts (none yet)")

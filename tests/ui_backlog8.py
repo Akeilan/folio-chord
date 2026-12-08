@@ -1,4 +1,4 @@
-# Backlog 8 in the window (C8-39): what Chord's own checks never caught before — with the pointer
+# Backlog 8 in the window (C8-39): what the app's own checks never caught before — with the pointer
 # and keyboard where it matters (menus, renaming, dragging, files from the file manager).
 import os
 import shutil
@@ -6,10 +6,10 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import answer, check, music, pump, run, wait  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
-from folio_chord import dialogs, library as L, radio as R, sharing, theme, views  # noqa: E402
+from bpss_music import dialogs, library as L, radio as R, sharing, theme, views  # noqa: E402
 import mkaudio  # noqa: E402
 import netstub  # noqa: E402
 
@@ -153,7 +153,7 @@ def main():
         dropped = sorted(os.path.join(dp, f) for dp, _ds, fs in os.walk(extra) for f in fs)
 
         def drag_files(files, tx, ty):
-            p = subprocess.Popen([sys.executable, os.path.join(os.environ["FOLIO_TESTS"], "dragsrc.py")] + files)
+            p = subprocess.Popen([sys.executable, os.path.join(os.environ["BPSS_TESTS"], "dragsrc.py")] + files)
             pump(2.0)
             out = subprocess.run(["xdotool", "search", "--name", "Files stand-in", "getwindowgeometry"],
                                  capture_output=True, text=True).stdout
@@ -417,8 +417,8 @@ def main():
     if conn is not None:
         conn.signal_subscribe(None, "org.mpris.MediaPlayer2.Player", "Seeked", "/org/mpris/MediaPlayer2", None,
                               Gio.DBusSignalFlags.NONE, lambda *args: seen.append(args), None)
-    from folio_chord import tags as TG
-    art = open(os.path.join(os.environ["FOLIO_TESTS"], "art.png"), "rb").read()
+    from bpss_music import tags as TG
+    art = open(os.path.join(os.environ["BPSS_TESTS"], "art.png"), "rb").read()
     TG.set_artwork(songs["Sonata in C"], art, "image/png")
     pb.play_songs([T["Sonata in C"]], 0)
     wait(lambda: eng.state == "playing", 5)

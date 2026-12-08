@@ -5,9 +5,9 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import check, music, pump, run, wait  # noqa: E402
-from folio_chord import cast  # noqa: E402
+from bpss_music import cast  # noqa: E402
 
 DESC = """<?xml version="1.0"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0"><device>

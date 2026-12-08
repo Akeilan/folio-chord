@@ -11,9 +11,9 @@ Import Playlist…	import-playlist	ok
 Export Playlist…	export-playlist	ok
 Import iTunes Library…	import-itunes	ok
 Share My Library…	share-settings	ok
-Look for Shared Libraries	shared-refresh	No shared libraries answered on this network. Another Folio Chord has to be running with “Share My Library” turned on.
-Sync	na:Sync	“Sync” isn't available in Folio Chord.
-Back Up	na:Back Up	“Back Up” isn't available in Folio Chord.
+Look for Shared Libraries	shared-refresh	No shared libraries answered on this network. Another Music Player has to be running with “Share My Library” turned on.
+Sync	na:Sync	“Sync” isn't available in Music Player.
+Back Up	na:Back Up	“Back Up” isn't available in Music Player.
 Subscribe to Podcast…	subscribe	ok
 Import Podcasts (OPML)…	import-opml	ok
 Export Podcasts (OPML)…	export-opml	ok
@@ -39,7 +39,7 @@ Options…	options	ok
 as List	view:list	ok
 as Album List	view:albums	ok
 as Grid	view:grid	ok
-as Cover Flow	view:coverflow	ok
+as Carousel	view:coverflow	ok
 Show Duplicate Items	duplicates:name	ok
 Show Exact Duplicate Items	duplicates:exact	ok
 Show All Items	duplicates:off	ok
@@ -53,7 +53,7 @@ Switch to Mini Player	mini-player	ok
 Full Screen	fullscreen	ok
 Show Video	show-video	No video is playing.
 Standard	look:standard	ok
-Chordamp	look:classic	ok
+Classic	look:classic	ok
 Play/Pause	play-pause	ok
 Stop	stop	ok
 Next	next	ok
@@ -93,11 +93,11 @@ Play Next (selection)	play-next	ok
 Add to Up Next	add-up-next	ok
 Clear Up Next	clear-up-next	ok
 Eject Disc	eject	ok
-Search the Store	na:Search the Store	“Search the Store” isn't available in Folio Chord.
-Sign In…	na:Sign In	“Sign In” isn't available in Folio Chord.
-Authorize This Computer…	na:Authorize This Computer	“Authorize This Computer” isn't available in Folio Chord.
-Check for Available Downloads…	na:Check for Available Downloads	“Check for Available Downloads” isn't available in Folio Chord.
-Turn On Match	na:Match	“Match” isn't available in Folio Chord.
+Search the Store	na:Search the Store	“Search the Store” isn't available in Music Player.
+Sign In…	na:Sign In	“Sign In” isn't available in Music Player.
+Authorize This Computer…	na:Authorize This Computer	“Authorize This Computer” isn't available in Music Player.
+Check for Available Downloads…	na:Check for Available Downloads	“Check for Available Downloads” isn't available in Music Player.
+Turn On Match	na:Match	“Match” isn't available in Music Player.
 Open Stream…	open-stream	ok
 Add Stream to Favourites…	add-stream	ok
 Subscribe to Podcast…	subscribe	ok
@@ -115,6 +115,6 @@ Minimize	minimize	skipped (closes the window)
 Zoom	zoom	ok
 Equalizer	equalizer	ok
 Sound Output…	outputs	ok
-Folio Chord	front	ok
+Music Player	front	ok
 Keyboard Shortcuts	shortcuts	ok
-About Folio Chord	about	ok
+About Music Player	about	ok

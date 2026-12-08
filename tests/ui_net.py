@@ -2,12 +2,12 @@
 import os
 import sys
 
-sys.path.insert(0, os.environ["FOLIO_TESTS"])
+sys.path.insert(0, os.environ["BPSS_TESTS"])
 from uicommon import answer, check, pump, run, shot, wait  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
 import mkaudio  # noqa: E402
 import netstub  # noqa: E402
-from folio_chord import dialogs, podcasts as P, radio as R  # noqa: E402
+from bpss_music import dialogs, podcasts as P, radio as R  # noqa: E402
 
 
 def main():
@@ -18,7 +18,7 @@ def main():
     ogg = os.path.join(tmp, "tone.ogg")
     mkaudio.tone(ogg, 6.0)
     stub = netstub.Stub(ogg)
-    os.environ["FOLIO_CHORD_RADIO_API"] = stub.base
+    os.environ["BPSS_MUSIC_RADIO_API"] = stub.base
     P.APPLE = stub.base
     P.PODCASTINDEX = stub.base + "/pi"
     app.radio._servers = None  # noqa: F821

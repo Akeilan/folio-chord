@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
-from folio_chord import cast  # noqa: E402
+from bpss_music import cast  # noqa: E402
 
 FAILS = []
 N = [0]

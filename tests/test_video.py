@@ -1,5 +1,5 @@
 """Engine tests for video (C12): reading a video's kind, show, season and episode; video folders
-and only they bring videos in; the sections; Smart Playlists and Home Sharing stay music; a video
+and only they bring videos in; the sections; Smart Playlists and Library Sharing stay music; a video
 plays with its picture and its subtitles, and is never joined gaplessly to a song."""
 import os
 import sys
@@ -9,9 +9,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
-os.environ.setdefault("FOLIO_CHORD_AUDIOSINK", "fakesink")
-os.environ["FOLIO_CHORD_VIDEOSINK"] = "fakesink"
-os.environ["FOLIO_CHORD_NO_KEYRING"] = "1"
+os.environ.setdefault("BPSS_MUSIC_AUDIOSINK", "fakesink")
+os.environ["BPSS_MUSIC_VIDEOSINK"] = "fakesink"
+os.environ["BPSS_MUSIC_NO_KEYRING"] = "1"
 TMP = tempfile.mkdtemp(prefix="chord-video-")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
 os.environ["XDG_CACHE_HOME"] = os.path.join(TMP, "cache")
@@ -21,7 +21,7 @@ from gi.repository import GLib, Gst  # noqa: E402
 Gst.init(None)
 import mkaudio  # noqa: E402
 import mkvideo  # noqa: E402
-from folio_chord import library as L, player, sharing, video  # noqa: E402
+from bpss_music import library as L, player, sharing, video  # noqa: E402
 
 FAILS = []
 N = [0]
@@ -120,7 +120,7 @@ check(sorted(r["show"] for r in lib.smart_tracks(vid_spec)) == ["Folder Show", "
 not_spec = {"match": "all", "rules": [["media", "is not", "song"]]}
 check(len(lib.smart_tracks(not_spec)) == len(lib.videos()), "Media Kind is not Music: the videos")
 share = sharing.Share(lib, name="t", port=0)
-check(all(t_["id"] not in {v["id"] for v in lib.videos()} for t_ in share.tracks()), "Home Sharing offers no videos")
+check(all(t_["id"] not in {v["id"] for v in lib.videos()} for t_ in share.tracks()), "Library Sharing offers no videos")
 check(share.path_of(mid) is None, "and serves no video's file")
 pid = lib.new_playlist("mixed", tracks=[songs[0]["id"], mid])
 check(share.playlist(pid) == [songs[0]["id"]], "a shared playlist leaves its videos at home")

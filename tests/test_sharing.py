@@ -1,4 +1,4 @@
-"""Home Sharing tests (C4-01): a library offered to the network, found by the question asked on it,
+"""Library Sharing tests (C4-01): a library offered to the network, found by the question asked on it,
 read over HTTP and streamed a piece at a time, with the passcode honoured."""
 import os
 import sys
@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
 import mkaudio  # noqa: E402
-from folio_chord import library as L, sharing  # noqa: E402
+from bpss_music import library as L, sharing  # noqa: E402
 
 FAILS = []
 N = [0]
@@ -38,13 +38,13 @@ port = share.start()
 check(port > 0, "sharing starts on a port of its own", port)
 rem = sharing.Remote("127.0.0.1", port)
 info = rem.info()
-check(info["folio"] == "share" and info["name"] == "Test Library" and info["songs"] == len(rows),
-      "another Chord sees the name and how many songs there are", info)
+check(info["bpss"] == "share" and info["name"] == "Test Library" and info["songs"] == len(rows),
+      "another computer sees the name and how many songs there are", info)
 check(info["needs_pass"] is False, "and that no passcode is needed")
 
 ts = rem.tracks()
 check(len(ts) == len(rows) and ts[0]["title"] and ts[0]["duration"], "the songs come across with their details", ts[:1])
-check(all(t["path"].startswith("http://127.0.0.1:%d/folio/stream/" % port) for t in ts),
+check(all(t["path"].startswith("http://127.0.0.1:%d/bpss/stream/" % port) for t in ts),
       "each song is played from the shared library, not from a file", ts[0]["path"])
 pls = rem.playlists()
 check([p["name"] for p in pls if p["id"] == pid] == ["Favourites"], "its playlists are listed", pls)
@@ -66,7 +66,7 @@ with urllib.request.urlopen(req, timeout=20) as r2:
 check(code == 206 and len(piece) == 100 and piece == data[10:110] and crange == "bytes 10-109/%d" % size,
       "a piece in the middle comes back as that piece", (code, len(piece), crange))
 try:
-    urllib.request.urlopen("http://127.0.0.1:%d/folio/stream/999999" % port, timeout=10)
+    urllib.request.urlopen("http://127.0.0.1:%d/bpss/stream/999999" % port, timeout=10)
     check(False, "a song that isn't there is refused", "no error")
 except urllib.error.HTTPError as e:
     check(e.code == 404, "a song that isn't there is refused", e.code)

@@ -1,4 +1,4 @@
-"""Engine tests for Chord 0.2 (C3-13 to C3-26): nested and Playlist rules, lyrics, organizing the
+"""Engine tests for Music Player 0.2 (C3-13 to C3-26): nested and Playlist rules, lyrics, organizing the
 music folder (and undo), importing an iTunes library, station playlists, measuring loudness,
 watching folders, per-song equalizer, playback speed with the pitch kept, sound outputs."""
 import datetime
@@ -12,10 +12,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "app"))
 sys.path.insert(0, HERE)
-os.environ.setdefault("FOLIO_CHORD_AUDIOSINK", "fakesink")
+os.environ.setdefault("BPSS_MUSIC_AUDIOSINK", "fakesink")
 import mkaudio  # noqa: E402
 from gi.repository import GLib  # noqa: E402
-from folio_chord import analysis, itunes, library as L, organize, player, radio, tags, watcher  # noqa: E402
+from bpss_music import analysis, itunes, library as L, organize, player, radio, tags, watcher  # noqa: E402
 
 FAILS = []
 N = [0]
