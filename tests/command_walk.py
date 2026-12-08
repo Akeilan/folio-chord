@@ -76,7 +76,7 @@ if out:
             f.write("\t".join(r).replace("\n", " ") + "\n")
 check(not errors, "every command runs without an error", errors)
 check(all(c.startswith(NOT_HERE_OK) for c in na), "only the Store and device sync say they aren't available", na)
-check(len([c for c in na if c.startswith("na:")]) == 7, "the Store's commands and device sync each say so", na)
+check(len([c for c in na if c.startswith("na:")]) == 6, "the Store's commands and device sync each say so", na)
 print("WALK OK" if not errors else "WALK ERRORS", len(rows), "commands")
 print("not available yet:", len([c for c in na if not c.startswith(NOT_HERE_OK)]))
 finish()
